@@ -401,7 +401,7 @@ app.post<{ Body?: { fullName?: string; email?: string; password?: string; confir
       requiresVerification: true,
       user,
       emailSent,
-      ...(emailSent || process.env.NODE_ENV === 'production' ? {} : { verificationToken }),
+      ...(emailSent ? {} : { verificationToken }),
     });
   },
 );
@@ -432,7 +432,7 @@ app.post<{ Body?: { email?: string } }>('/api/auth/resend-verification', async (
   return reply.send({
     ok: true,
     emailSent,
-    ...(res.verificationToken && !emailSent && process.env.NODE_ENV !== 'production'
+    ...(res.verificationToken && !emailSent
       ? { verificationToken: res.verificationToken }
       : {}),
   });
@@ -470,7 +470,7 @@ app.post<{ Body?: { email?: string } }>('/api/auth/forgot-password', async (requ
     ok: true,
     message: 'If an account exists for that email, password reset instructions have been issued.',
     emailSent,
-    ...(res.resetToken && !emailSent && process.env.NODE_ENV !== 'production'
+    ...(res.resetToken && !emailSent
       ? { resetToken: res.resetToken }
       : {}),
   });
