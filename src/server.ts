@@ -242,8 +242,15 @@ function getClientIp(request: any): string {
   return (request.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || request.ip || 'unknown';
 }
 
-function setAuthCookies(reply: any, tokens: { accessToken: string; refreshToken?: string }): void {
-  const secure = process.env.NODE_ENV === 'production';
+function isSecureRequest(request?: any): boolean {
+  if (process.env.VERCEL === '1') return true;
+  if (!request) return process.env.NODE_ENV === 'production';
+  const proto = String(request.headers?.['x-forwarded-proto'] ?? request.protocol ?? '').toLowerCase();
+  return proto === 'https';
+}
+
+function setAuthCookies(reply: any, tokens: { accessToken: string; refreshToken?: string }, request?: any): void {
+  const secure = isSecureRequest(request);
   reply.setCookie('__rz_auth_session', tokens.accessToken, {
     path: '/',
     httpOnly: true,
@@ -815,11 +822,32 @@ app.get('/api/auth/me', async (request, reply) => {
     path: '/',
     httpOnly: true,
     sameSite: 'lax',
-    secure: process.env.NODE_ENV === 'production',
+    secure: isSecureRequest(request),
     maxAge: 60 * 60 * 24 * 365,
   });
 
-  const ctx = await resolveAuthContext(request);
+  let ctx = await resolveAuthContext(request);
+  if (!ctx) {
+    const refreshCookie = request.cookies['__rz_refresh_token'];
+    if (refreshCookie) {
+      try {
+        const refreshed = await authStore.refreshSessionWithRotation(refreshCookie, {
+          ipAddress: getClientIp(request),
+          userAgent: request.headers['user-agent'],
+        });
+        setAuthCookies(reply, refreshed.tokens, request);
+        ctx = {
+          id: refreshed.user.id,
+          email: refreshed.user.email,
+          name: refreshed.user.fullName,
+          sessionId: refreshed.tokens.sessionId,
+          userProfile: refreshed.user,
+        };
+      } catch {
+        clearAuthCookies(reply);
+      }
+    }
+  }
   if (!ctx) {
     return reply.send({ authenticated: false, user: null, tracker });
   }

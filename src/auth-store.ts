@@ -103,7 +103,7 @@ export class AuthStoreError extends Error {
   }
 }
 
-const ACCESS_TTL_SEC = 900; // 15 minutes
+const ACCESS_TTL_SEC = 7 * 24 * 60 * 60; // 7 days (auto-refreshed up to 30 days)
 const REFRESH_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
 const MAX_FAILED_ATTEMPTS = 5;
 const LOCKOUT_MS = 15 * 60 * 1000; // 15 minutes
@@ -723,12 +723,49 @@ export class AuraBeatAuthStore {
     const payload = verifyAccessToken(accessToken, this.config.idSecret);
     if (!payload) return null;
     const session = await this.findSessionById(payload.sid);
-    if (!session || session.user_id !== payload.sub || session.revoked_at || Date.parse(session.expires_at) <= Date.now()) {
-      return null;
+    if (session) {
+      if (session.user_id !== payload.sub || session.revoked_at || Date.parse(session.expires_at) <= Date.now()) {
+        return null;
+      }
+      const user = await this.findUserById(payload.sub);
+      if (!user || user.account_status !== 'active') return null;
+      return { user, session };
     }
-    const user = await this.findUserById(payload.sub);
-    if (!user || user.account_status !== 'active') return null;
-    return { user, session };
+
+    // Serverless cold-start fallback: if Supabase is unavailable or not configured,
+    // trust the valid HMAC-signed token payload when no local session record exists.
+    if (!this.client || !this.supabaseHealthy) {
+      const nowIso = new Date(payload.iat * 1000).toISOString();
+      const syntheticUser: AuraBeatUserRecord = this.usersById.get(payload.sub) ?? {
+        id: payload.sub,
+        full_name: payload.name || payload.email.split('@')[0],
+        email: payload.email,
+        email_verified: true,
+        password_hash: null,
+        account_status: 'active',
+        failed_login_attempts: 0,
+        locked_until: null,
+        created_at: nowIso,
+        updated_at: nowIso,
+        last_login_at: nowIso,
+      };
+      if (syntheticUser.account_status !== 'active') return null;
+      const syntheticSession: SessionRecord = {
+        id: payload.sid,
+        user_id: payload.sub,
+        refresh_token_hash: '',
+        device_name: 'Browser Session',
+        user_agent: 'unknown',
+        ip_address: 'unknown',
+        expires_at: new Date(payload.exp * 1000).toISOString(),
+        revoked_at: null,
+        last_used_at: nowIso,
+        created_at: nowIso,
+      };
+      return { user: syntheticUser, session: syntheticSession };
+    }
+
+    return null;
   }
 
   private async findSessionById(sessionId: string): Promise<SessionRecord | null> {

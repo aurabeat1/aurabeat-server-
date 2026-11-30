@@ -338,3 +338,45 @@ test('GET /api/auth/providers dynamically detects trimmed GOOGLE_CLIENT_ID and G
     else process.env.GOOGLE_CLIENT_SECRET = prevSecret;
   }
 });
+
+test('GET /api/auth/me auto-refreshes expired access token using __rz_refresh_token cookie', async () => {
+  const email = `autorefresh-${Date.now()}@example.com`;
+  const regRes = await app.inject({
+    method: 'POST',
+    url: '/api/auth/register',
+    payload: {
+      fullName: 'Persistent User',
+      email,
+      password: 'StrongPassword!99',
+      confirmPassword: 'StrongPassword!99',
+    },
+  });
+  assert.equal(regRes.statusCode, 201);
+  const { verificationToken } = JSON.parse(regRes.payload);
+  await app.inject({ method: 'POST', url: '/api/auth/verify-email', payload: { token: verificationToken } });
+
+  const loginRes = await app.inject({
+    method: 'POST',
+    url: '/api/auth/login',
+    payload: { email, password: 'StrongPassword!99' },
+  });
+  assert.equal(loginRes.statusCode, 200);
+  const refreshCookie = loginRes.cookies.find(c => c.name === '__rz_refresh_token')?.value;
+  assert.ok(refreshCookie);
+
+  // Simulate expired/missing access token with valid refresh cookie
+  const meRes = await app.inject({
+    method: 'GET',
+    url: '/api/auth/me',
+    cookies: {
+      __rz_auth_session: 'expired.invalid.token',
+      __rz_refresh_token: refreshCookie,
+    },
+  });
+  assert.equal(meRes.statusCode, 200);
+  const meData = JSON.parse(meRes.payload);
+  assert.equal(meData.authenticated, true);
+  assert.equal(meData.user.email, email);
+  const setCookie = meRes.headers['set-cookie'];
+  assert.ok(Array.isArray(setCookie) ? setCookie.some(c => c.includes('__rz_auth_session=')) : String(setCookie).includes('__rz_auth_session='));
+});
