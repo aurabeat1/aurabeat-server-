@@ -637,7 +637,7 @@ app.get<{ Querystring: { code?: string; state?: string; error?: string } }>('/ap
       userAgent: request.headers['user-agent'],
     });
     setAuthCookies(reply, tokens);
-    return reply.redirect('/?auth=success');
+    return reply.redirect('/');
   } catch (err: any) {
     return reply.redirect('/?auth_error=' + encodeURIComponent(err.message || 'Google authentication failed'));
   }
@@ -731,7 +731,7 @@ app.get<{ Querystring: { code?: string; state?: string; error?: string } }>('/ap
       userAgent: request.headers['user-agent'],
     });
     setAuthCookies(reply, tokens);
-    return reply.redirect('/?auth=success');
+    return reply.redirect('/');
   } catch (err: any) {
     return reply.redirect('/?auth_error=' + encodeURIComponent(err.message || 'GitHub authentication failed'));
   }
@@ -785,7 +785,7 @@ app.get<{ Querystring: { code?: string; state?: string; error?: string } }>('/ap
     };
     const token = createAuthToken(session, config.idSecret);
     setAuthCookies(reply, { accessToken: token });
-    return reply.redirect('/?auth=success');
+    return reply.redirect('/');
   } catch (err: any) {
     return reply.redirect('/?auth_error=' + encodeURIComponent(err.message || 'Discord authentication failed'));
   }

@@ -369,6 +369,9 @@ export const AUTH_UI_SCRIPT = `
       if (shouldOpenAddons && typeof window.switchPage === 'function') {
         window.switchPage('home');
       }
+      if (window.location.search.indexOf('auth=success') !== -1 && window.history && window.history.replaceState) {
+        window.history.replaceState(null, '', window.location.pathname + (window.location.hash || ''));
+      }
     } else {
       if (gate) gate.classList.remove('hidden');
       if (signBtn) signBtn.style.display = 'flex';
