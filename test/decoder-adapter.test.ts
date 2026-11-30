@@ -11,7 +11,7 @@ import {
 import { loadConfig } from '../src/config.js';
 
 function createTempFixtureFile(name: string, content: Buffer): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rezen-openjoc-test-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aurabeat-openjoc-test-'));
   const filePath = path.join(dir, name);
   fs.writeFileSync(filePath, content);
   return filePath;

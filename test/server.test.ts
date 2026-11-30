@@ -17,7 +17,7 @@ test('GET / returns modern web portal', async () => {
   const res = await app.inject({ method: 'GET', url: '/' });
   assert.equal(res.statusCode, 200);
   assert.match(res.headers['content-type'] ?? '', /text\/html/);
-  assert.match(res.payload, /ReZenOnance/);
+  assert.match(res.payload, /AuraBeat Addon/);
   assert.match(res.payload, /addon-url/);
   assert.match(res.payload, /generateNewLink/);
 });
@@ -26,7 +26,7 @@ test('GET /tv returns lightweight legacy TV page', async () => {
   const res = await app.inject({ method: 'GET', url: '/tv' });
   assert.equal(res.statusCode, 200);
   assert.match(res.headers['content-type'] ?? '', /text\/html/);
-  assert.match(res.payload, /ReZenOnance TV/);
+  assert.match(res.payload, /AuraBeat Addon TV/);
   assert.match(res.payload, /doSearch/);
 });
 
@@ -218,7 +218,7 @@ test('Admin Console endpoints: auth, overview, provider toggling, and link revoc
   // 1. GET /admin returns HTML portal
   const adminHtmlRes = await app.inject({ method: 'GET', url: '/admin' });
   assert.equal(adminHtmlRes.statusCode, 200);
-  assert.match(adminHtmlRes.payload, /ReZenOnance/);
+  assert.match(adminHtmlRes.payload, /AuraBeat Addon/);
   assert.match(adminHtmlRes.payload, /Master Admin Access/);
 
   // 2. Overview requires auth

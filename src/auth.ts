@@ -42,7 +42,7 @@ export function createGuestSession(): AuthSession {
   const rand = randomBytes(6).toString('hex');
   return {
     id: `guest_${rand}`,
-    email: `guest_${rand}@guest.rezen.local`,
+    email: `guest_${rand}@guest.aurabeat.local`,
     name: `Guest_${rand.slice(0, 4).toUpperCase()}`,
     provider: 'guest',
     createdAt: Date.now(),
@@ -158,7 +158,7 @@ export async function fetchDiscordProfile(accessToken: string): Promise<{ id: st
   });
   if (!res.ok) throw new Error(`Discord user fetch failed (${res.status})`);
   const data = await res.json() as any;
-  const email = data.email ? data.email.toLowerCase().trim() : `${data.id}@discord.rezen.local`;
+  const email = data.email ? data.email.toLowerCase().trim() : `${data.id}@discord.aurabeat.local`;
   let avatarUrl: string | undefined;
   if (data.avatar && data.id) {
     avatarUrl = `https://cdn.discordapp.com/avatars/${data.id}/${data.avatar}.png`;

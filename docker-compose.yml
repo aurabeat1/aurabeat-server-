@@ -1,9 +1,9 @@
 services:
-  rezenonance:
+  aurabeat-addon:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: rezenonance
+    container_name: aurabeat-addon
     restart: unless-stopped
     ports:
       - "3000:3000"
@@ -14,7 +14,7 @@ services:
       - QOBUZ_PROVIDER=multi
       - HEISENBERG_BASE_URL=https://heisenbergbackaaahh.de.deplexo.com/a
       - INSTABLE_BASE_URL=https://arcod.xyz
-      - QOBUZ_ID_SECRET=rezen-self-host-secret-token-change-this
+      - QOBUZ_ID_SECRET=aurabeat-self-host-secret-token-change-this
       - REQUEST_TIMEOUT_MS=10000
       - CACHE_TTL_MS=300000
       - UPSTREAM_RETRIES=2

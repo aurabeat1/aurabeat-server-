@@ -1,6 +1,6 @@
-# ReZenOnance Server-Side Spatial & Dolby Atmos Audio Architecture
+# AuraBeat Addon Server-Side Spatial & Dolby Atmos Audio Architecture
 
-> **Server-Only Subsystem** — All audio detection, metadata inspection, passthrough, and optional OpenJOC integration live inside the ReZenOnance server (`src/audio/`). Existing client applications, addon manifest contracts (`allowDownloads: 0`), search routes, and provider pipelines remain fully backward-compatible.
+> **Server-Only Subsystem** — All audio detection, metadata inspection, passthrough, and optional OpenJOC integration live inside the AuraBeat Addon server (`src/audio/`). Existing client applications, addon manifest contracts (`allowDownloads: 0`), search routes, and provider pipelines remain fully backward-compatible.
 
 ---
 
@@ -13,7 +13,7 @@
 | **3. Atmos Decoding** | Decoding an E-AC-3 JOC stream into carrier-local reconstruction signals (`OpenJocDecoderAdapter`). | **Optional** via external `openjoc` CLI (`OPENJOC_ENABLED=true`, `OPENJOC_BINARY_PATH`) |
 | **4. Atmos Rendering** | Rendering spatial objects to speaker layouts (`2.0`–`22.2`) or binaural headphones (SADIE II / SOFA). | **Optional** via external `openjoc` CLI; normally performed by downstream client/AVR over passthrough |
 
-ReZenOnance is **not** Dolby-certified and does not bundle proprietary Dolby binaries, SDKs, or keys.
+AuraBeat Addon is **not** Dolby-certified and does not bundle proprietary Dolby binaries, SDKs, or keys.
 
 ---
 
@@ -56,7 +56,7 @@ Located in `src/audio/`:
 
 | Project | Version / Commit Evaluated | License | Integration Status |
 | :--- | :--- | :--- | :--- |
-| **[OpenJOC](https://github.com/chyinan/OpenJOC)** | `v0.21.0` (`a4ed13b8f48d7350bb100d1903f895944d4f862f`) | Apache-2.0 (compatible with ReZenOnance GPL-3.0-or-later) | **Optional external CLI adapter** (`src/audio/decoder-adapter.ts`). Disabled by default; server runs cleanly without it. |
+| **[OpenJOC](https://github.com/chyinan/OpenJOC)** | `v0.21.0` (`a4ed13b8f48d7350bb100d1903f895944d4f862f`) | Apache-2.0 (compatible with AuraBeat Addon GPL-3.0-or-later) | **Optional external CLI adapter** (`src/audio/decoder-adapter.ts`). Disabled by default; server runs cleanly without it. |
 | [ICL Forge](https://github.com/iainchesworthlabs/iclforge) | `v0.11.0-beta.1` (`c7b69d76488cf44d407a1580e51bd1ec3244de9c`) | GPL-3.0 | Evaluated, not integrated (0.x beta API, heavy C++23/CMake/vcpkg build). |
 | [Harletty Bridge](https://github.com/harletty/harletty-bridge) | `v0.9.0` (`06c769ec670dccc1c2092779d858739175c86fd0`) | Mixed Apache-2.0 / LGPL-2.1-or-later / LGPL-3.0 / GPL-3.0-or-later | Evaluated, not integrated (Omniphony renderer plugin architecture). |
 

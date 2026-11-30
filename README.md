@@ -1,8 +1,8 @@
-# ReZenOnance
+# AuraBeat Addon
 
 > **Universal Studio-Grade Lossless Music Aggregator & Addon Gateway**
 
-**ReZenOnance** aggregates verified high-resolution FLAC streams (up to **24-bit / 192 kHz**) into a unified, high-performance lossless music addon compatible with **Mochy**, **Metrofuse**, **EchoMusic**, and custom players. It operates in a dual-distribution architecture:
+**AuraBeat Addon** aggregates verified high-resolution FLAC streams (up to **24-bit / 192 kHz**) into a unified, high-performance lossless music addon compatible with **Mochy**, **Metrofuse**, **EchoMusic**, and custom players. It operates in a dual-distribution architecture:
 
 1. **Hosted Web Portal & Gateway**: A modern, glassmorphic audiophile hub providing live provider health telemetry, an interactive hardware & gear diagnostic lab, an in-browser lossless player with real-time frequency visualizer, and personalized rate-limited addon endpoints (`/u/:userSlug/manifest.json`).
 2. **Standalone Community Release**: A plug-and-play, zero-database, zero-auth Node.js deployment for self-hosters on Docker, Vercel, Railway, or home servers.
@@ -28,7 +28,7 @@
 
 ## 🛰️ Active Providers & Telemetry
 
-ReZenOnance focuses on verified, high-throughput lossless backends:
+AuraBeat Addon focuses on verified, high-throughput lossless backends:
 
 | Provider | Route | Delivery Protocol | Audio Fidelity | Status |
 | :--- | :--- | :--- | :--- | :--- |
@@ -83,8 +83,8 @@ Located on the home portal (`#hardware-lab`), this interactive tool helps users 
 
 ```bash
 # Clone the repository
-git clone https://github.com/KATx-dev/ReZenOnance.git
-cd ReZenOnance
+git clone https://github.com/KATx-dev/AuraBeat Addon.git
+cd AuraBeat Addon
 
 # Install dependencies
 npm install
@@ -127,7 +127,7 @@ GOOGLE_CLIENT_ID=your-google-client-id.apps.googleusercontent.com
 GOOGLE_CLIENT_SECRET=your-google-client-secret
 DISCORD_CLIENT_ID=your-discord-client-id
 DISCORD_CLIENT_SECRET=your-discord-client-secret
-APP_BASE_URL=https://rezenonance.onrender.com
+APP_BASE_URL=https://AuraBeat Addon.onrender.com
 
 # Database Settings (Optional - Seamless In-Memory Fallback if Supabase is Offline)
 SUPABASE_URL=https://your-project.supabase.co
@@ -147,7 +147,7 @@ UPSTREAM_RETRIES=2
 
 ## 📱 Universal App Compatibility
 
-ReZenOnance provides standard addon manifest endpoints compatible with popular audio players:
+AuraBeat Addon provides standard addon manifest endpoints compatible with popular audio players:
 - **Mochy**
 - **Metrofuse**
 - **EchoMusic**
@@ -159,7 +159,7 @@ Users can copy their private addon manifest URL or scan the dynamic QR code dire
 
 ## ▲ Vercel Deployment
 
-ReZenOnance includes a ready-to-deploy Vercel Serverless Function entrypoint (`api/index.ts`) and `vercel.json` rewrite configuration:
+AuraBeat Addon includes a ready-to-deploy Vercel Serverless Function entrypoint (`api/index.ts`) and `vercel.json` rewrite configuration:
 
 1. **Deploy via CLI or GitHub:**
    ```bash
@@ -180,20 +180,20 @@ ReZenOnance includes a ready-to-deploy Vercel Serverless Function entrypoint (`a
 
 ## 🔑 Authentication & Zero-Friction Access
 
-ReZenOnance does not depend on external authentication services and offers three flexible options:
+AuraBeat Addon does not depend on external authentication services and offers three flexible options:
 1. **Instant Access (Skip Login)**: 1-click guest onboarding. Users can generate, customize, and copy personal addon URLs without signing in or providing an email address.
 2. **Direct Google OAuth**: Sign in directly with Google (`/api/auth/google/login`). Uses `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`. Callback: `https://<domain>/api/auth/google/callback`.
 3. **Direct Discord OAuth**: Sign in directly with Discord (`/api/auth/discord/login`). Uses `DISCORD_CLIENT_ID` and `DISCORD_CLIENT_SECRET`. Callback: `https://<domain>/api/auth/discord/callback`.
-4. **Resilient Local Storage Fallback**: If Supabase is down, paused, or unreachable, ReZenOnance automatically trips its circuit breaker and runs on autonomous in-memory storage so links, playback, and quotas never fail.
+4. **Resilient Local Storage Fallback**: If Supabase is down, paused, or unreachable, AuraBeat Addon automatically trips its circuit breaker and runs on autonomous in-memory storage so links, playback, and quotas never fail.
 
 ---
 
 ## 🔒 Security & Anti-Abuse Architecture
 
-ReZenOnance implements an enterprise-grade, multi-layered anti-abuse and security architecture to protect upstream lossless providers, ensure fair distribution, and stop sybil endpoint minting:
+AuraBeat Addon implements an enterprise-grade, multi-layered anti-abuse and security architecture to protect upstream lossless providers, ensure fair distribution, and stop sybil endpoint minting:
 
 ### 1. 🧟 Self-Healing Zombie Vault (Multi-Storage Cross-Sync)
-Traditional cookies can be wiped with a single click. ReZenOnance uses a self-healing client vault that mirrors tracking tokens across three independent browser storage engines:
+Traditional cookies can be wiped with a single click. AuraBeat Addon uses a self-healing client vault that mirrors tracking tokens across three independent browser storage engines:
 - **`HttpOnly` Cookie** (`__rz_tracker`, 1-year expiration, `SameSite=Lax`, `Secure`)
 - **`localStorage`** (`__rz_vault_token`)
 - **`IndexedDB`** (`rz_security_vault` / `identity` store)
@@ -201,7 +201,7 @@ Traditional cookies can be wiped with a single click. ReZenOnance uses a self-he
 **Resurrection Flow**: If a visitor clears their cookies or uses a privacy extension, the client immediately detects the missing cookie on page load, retrieves the persistent vault token from `IndexedDB` or `localStorage`, and delivers an `X-Zombie-Tracker` header. The server verifies the token and **automatically resurrects the `__rz_tracker` cookie**.
 
 ### 2. 🖥️ Hardware, WebGL & Canvas Fingerprinting *(Incognito Defense)*
-To block users who bypass storage entirely via Incognito mode or multi-profile browsers, ReZenOnance extracts a client-side SHA-256 hardware signature without relying on persistent storage:
+To block users who bypass storage entirely via Incognito mode or multi-profile browsers, AuraBeat Addon extracts a client-side SHA-256 hardware signature without relying on persistent storage:
 - **Canvas 2D Engine**: Evaluates GPU sub-pixel antialiasing and emoji font engine rasterization quirks.
 - **WebGL GPU Signature**: Unmasked GPU vendor and driver renderer strings via `WEBGL_debug_renderer_info`.
 - **System Metrics**: CPU hardware concurrency (`navigator.hardwareConcurrency`), screen dimensions, color depth, and system timezone.
@@ -228,7 +228,7 @@ Personal endpoints enforce strict quotas on stream resolution:
 
 ## 🔊 Server-Side Spatial & Dolby Atmos Support
 
-ReZenOnance includes an isolated, zero-dependency server-side audio inspection and passthrough subsystem (`src/audio/`) documented in [`docs/AUDIO_ATMOS.md`](docs/AUDIO_ATMOS.md):
+AuraBeat Addon includes an isolated, zero-dependency server-side audio inspection and passthrough subsystem (`src/audio/`) documented in [`docs/AUDIO_ATMOS.md`](docs/AUDIO_ATMOS.md):
 
 - **Bitstream & Container Detection**: Distinguishes verified **E-AC-3 JOC** (via raw EMDF `0x5838` JOC/OAMD payloads or ISO BMFF `dec3` JOC extension signaling) from ordinary **E-AC-3**, **AC-3**, **Dolby TrueHD**, **FLAC**, **ALAC**, **AAC**, **MP3**, **WAV**, and **AIFF** without fabricating Atmos flags.
 - **Original-Byte Passthrough**: Streams audio with accurate `Content-Type`, HTTP `Range` / `206 Partial Content` support, zero transcoding, zero temp files, and client-disconnect cancellation.

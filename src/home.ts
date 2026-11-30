@@ -3,7 +3,7 @@ export const homePage = `<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ReZenOnance | Studio Lossless Audio Gateway</title>
+<title>AuraBeat Addon | Studio Lossless Audio Gateway</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -953,7 +953,7 @@ body {
   <header class="top-navbar">
     <div class="brand-wrap" onclick="switchPage('home')">
       <div class="brand-icon">♫</div>
-      <div class="brand-title">ReZen<span>Onance</span></div>
+      <div class="brand-title">AuraBeat<span>Addon</span></div>
     </div>
 
     <div class="nav-actions">
@@ -992,7 +992,7 @@ body {
         <div class="hero-content">
           <h1>Make your music <br><span class="gradient-text">Main Character</span> energy.</h1>
           <p>
-            Streaming web players are often limited or laggy. <strong>ReZenOnance</strong> replaces them with a high-performance, studio-grade lossless gateway for <strong>BitChord, Mochy, and Metrofuse</strong>. Up to 24-bit / 192 kHz FLAC with zero transcoding.
+            Streaming web players are often limited or laggy. <strong>AuraBeat Addon</strong> replaces them with a high-performance, studio-grade lossless gateway for <strong>AuraBeat, BitChord, Mochy, and Metrofuse</strong>. Up to 24-bit / 192 kHz FLAC with zero transcoding.
           </p>
           <div class="hero-cta-row">
             <button class="btn-peach-primary" onclick="switchPage('dashboard')">
@@ -1059,7 +1059,7 @@ body {
       <div class="dashboard-wrap">
         <div class="page-head">
           <h2>Personal Addon Gateway</h2>
-          <p>Copy your personalized manifest URL or customize your token alias to install ReZenOnance into your media player.</p>
+          <p>Copy your personalized manifest URL or customize your token alias to install AuraBeat Addon into your media player.</p>
         </div>
 
         <!-- Addon Manifest Box -->
@@ -1073,7 +1073,7 @@ body {
           </div>
 
           <div class="addon-url-row">
-            <input type="text" class="addon-url-input" id="addon-url" readonly value="https://rezenonance.onrender.com/manifest.json">
+            <input type="text" class="addon-url-input" id="addon-url" readonly value="https://aurabeat-server.vercel.app/manifest.json">
             <button class="btn-peach-primary" id="copy-btn" onclick="copyAddonLink()">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
               <span id="copy-btn-text">Copy Addon URL</span>
@@ -1267,7 +1267,7 @@ body {
   <div class="modal-overlay" id="auth-modal" onclick="if(event.target===this)closeAuthModal()">
     <div class="modal-box">
       <button class="modal-close-btn" onclick="closeAuthModal()">✕</button>
-      <div style="font-size:20px; font-weight:800; color:#fff; margin-bottom:6px;">Sign In to ReZenOnance</div>
+      <div style="font-size:20px; font-weight:800; color:#fff; margin-bottom:6px;">Sign In to AuraBeat Addon</div>
       <p style="font-size:13px; color:var(--text-secondary); line-height:1.5; margin-bottom:22px;">
         Connect your account to permanently secure your personal addon link, sync across mobile &amp; TV, and unlock higher quotas.
       </p>
@@ -1707,7 +1707,7 @@ export const legacyTvPage = `<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ReZenOnance TV</title>
+<title>AuraBeat Addon TV</title>
 <style>
 html,body{margin:0;background:#101217;color:#f4f6f8;font:18px Arial,sans-serif;min-height:100%;}
 body{padding:24px;box-sizing:border-box;}
@@ -1739,7 +1739,7 @@ a{color:#9ecbff;}
 </head>
 <body>
 <main>
-<header><h1>ReZenOnance TV</h1><p class="sub">Simple music search for Sony Bravia / Vewd</p></header>
+<header><h1>AuraBeat Addon TV</h1><p class="sub">Simple music search for Sony Bravia / Vewd</p></header>
 <form id="searchForm" onsubmit="return doSearch();">
 <input id="query" type="text" placeholder="Search artist, album or track" autocomplete="off">
 <select id="quality" title="Audio quality"><option value="max">Max (24-bit / 192 kHz)</option><option value="LOSSLESS">Lossless (FLAC)</option><option value="HIGH">High</option><option value="LOW">Low</option></select>

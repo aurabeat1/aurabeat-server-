@@ -134,12 +134,12 @@ export async function streamPassthrough(options: PassthroughOptions): Promise<Re
   reply.header('Content-Type', contentType);
   reply.header('Accept-Ranges', 'bytes');
   reply.header('Access-Control-Allow-Origin', '*');
-  reply.header('X-ReZen-Audio-Passthrough', '1');
+  reply.header('X-AuraBeat-Audio-Passthrough', '1');
   if (stream.audio?.atmosVerified) {
-    reply.header('X-ReZen-Audio-Atmos', 'verified');
-    reply.header('X-ReZen-Audio-Codec', stream.audio.codec);
+    reply.header('X-AuraBeat-Audio-Atmos', 'verified');
+    reply.header('X-AuraBeat-Audio-Codec', stream.audio.codec);
   } else if (stream.audio?.upstreamAtmosHint) {
-    reply.header('X-ReZen-Audio-Atmos', 'unverified-hint');
+    reply.header('X-AuraBeat-Audio-Atmos', 'unverified-hint');
   }
   if (contentRange) {
     reply.header('Content-Range', contentRange);

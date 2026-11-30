@@ -118,7 +118,7 @@ test('passthrough preserves exact upstream bytes and MIME type without transcodi
     assert.equal(res.statusCode, 200);
     assert.equal(res.headers['content-type'], 'audio/eac3');
     assert.equal(res.headers['accept-ranges'], 'bytes');
-    assert.equal(res.headers['x-rezen-audio-passthrough'], '1');
+    assert.equal(res.headers['x-aurabeat-audio-passthrough'], '1');
     assert.deepEqual(res.rawPayload, payload);
     assert.equal(detectedCodec, 'eac3-joc');
     assert.equal(detectedAtmos, true);

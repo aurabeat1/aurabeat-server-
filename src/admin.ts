@@ -68,7 +68,7 @@ export async function benchmarkAndVerifyAddon(rawUrl: string, config: Config): P
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 6000);
     const res = await fetch(manifestUrl, {
-      headers: { accept: 'application/json', 'user-agent': 'ReZenOnance-AddonTester/1.0' },
+      headers: { accept: 'application/json', 'user-agent': 'AuraBeat-AddonTester/1.0' },
       signal: controller.signal,
     });
     clearTimeout(timeout);
@@ -133,7 +133,7 @@ export function renderAdminHtml(): string {
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>ReZenOnance Control Center &middot; Master Console</title>
+  <title>AuraBeat Addon Control Center &middot; Master Console</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
@@ -344,7 +344,7 @@ export function renderAdminHtml(): string {
       </div>
       <div>
         <div style="display:flex; align-items:center;">
-          <span class="brand-title">ReZenOnance</span>
+          <span class="brand-title">AuraBeat Addon</span>
           <span class="badge-master">Master Console</span>
         </div>
       </div>
