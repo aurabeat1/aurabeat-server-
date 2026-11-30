@@ -307,3 +307,18 @@ test('GET / dashboard HTML includes provider list with Tidal Direct API', async 
     assert.doesNotThrow(() => new Function(match[1]));
   }
 });
+
+test('GET /api/plays returns play ledger snapshot and #page-plays is rendered on /', async () => {
+  const pageRes = await app.inject({ method: 'GET', url: '/' });
+  assert.equal(pageRes.statusCode, 200);
+  assert.match(pageRes.payload, /id="page-plays"/);
+  assert.match(pageRes.payload, /id="tab-btn-plays"/);
+
+  const playsRes = await app.inject({ method: 'GET', url: '/api/plays' });
+  assert.equal(playsRes.statusCode, 200);
+  const data = JSON.parse(playsRes.payload);
+  assert.equal(typeof data.totalPlays, 'number');
+  assert.ok(Array.isArray(data.topTracks));
+  assert.ok(Array.isArray(data.recent));
+  assert.ok(data.qualityMix);
+});

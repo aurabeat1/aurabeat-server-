@@ -47,6 +47,7 @@ import {
 import { AuthRateLimiter } from './auth-security.js';
 import { AuraBeatAuthStore, AuthStoreError, toPublicUser, type AuthProviderName } from './auth-store.js';
 import { AddonDatabase } from './db.js';
+import { PlayLedger } from './plays.js';
 import type { QobuzProvider, Quality, PublicTrack } from './types.js';
 
 const config = loadConfig();
@@ -55,6 +56,7 @@ const app = Fastify({
   logger: { redact: ['req.headers.authorization', 'req.headers.cookie', '*.url'] },
 });
 const db = new AddonDatabase(config);
+const playLedger = new PlayLedger();
 const authStore = new AuraBeatAuthStore(config);
 const authLimiter = new AuthRateLimiter();
 const racingEngine = createProvider(config);
@@ -95,7 +97,7 @@ await app.register(fastifyCookie, {
 
 function isPublicAddonCorsPath(urlPath: string): boolean {
   const pathOnly = urlPath.split('?')[0] ?? '/';
-  if (pathOnly === '/health' || pathOnly === '/api/audio/capabilities' || pathOnly === '/api/telemetry') {
+  if (pathOnly === '/health' || pathOnly === '/api/audio/capabilities' || pathOnly === '/api/telemetry' || pathOnly === '/api/plays') {
     return true;
   }
   return (
@@ -159,6 +161,8 @@ app.get('/api/audio/capabilities', async () => {
   const activeSources = 'getSources' in (racingEngine as any) ? (racingEngine as RacingProvider).getSources() : [];
   return getServerAudioCapabilities(config, activeSources, audioInspector.getStats());
 });
+
+app.get('/api/plays', async () => playLedger.snapshot());
 
 app.get('/api/telemetry', async () => {
   const rawSources = 'getSources' in (racingEngine as any) ? (racingEngine as RacingProvider).getSources() : [];
@@ -1263,7 +1267,9 @@ function registerAddon(
     const cached = searchCache.get(key);
     if (cached) return reply.header('Cache-Control', 'public, max-age=30, s-maxage=300, stale-while-revalidate=600').send({ tracks: cached });
     try {
-      const tracks = (await provider.search(query, quality, atmos)).flatMap(track => {
+      const rawTracks = await provider.search(query, quality, atmos);
+      playLedger.rememberTracks(rawTracks);
+      const tracks = rawTracks.flatMap(track => {
         try { return [normalizeTrack(track, config.idSecret)]; } catch { return []; }
       });
       if (atmos !== 'auto') {
@@ -1316,7 +1322,11 @@ function registerAddon(
       throw notFound('Non-Atmos rendition requested, but upstream returned an Atmos stream');
     }
 
-    try { return reply.send(streamResponse(stream, quality)); } catch { throw notFound('track has no playable rendition'); }
+    try {
+      const payload = streamResponse(stream, quality);
+      playLedger.recordPlay({ upstreamId, provider: resolvedSourceId, stream: payload, clientIp: getClientIp(request) });
+      return reply.send(payload);
+    } catch { throw notFound('track has no playable rendition'); }
   });
 
   app.get<{ Params: { id: string; userSlug?: string }; Querystring: { quality?: string; atmos?: string } }>(route('/stream/:id/audio'), async (request, reply) => {

@@ -5,68 +5,69 @@ export const homePage = `<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>AuraBeat Addon | Studio Lossless Audio Gateway</title>
+<title>AuraBeat Addon | Acoustic Noir Lossless Gateway</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
 :root {
-  --bg-deep: #0c0908;
-  --bg-surface: #140f0d;
-  --bg-card: #191311;
-  --bg-card-hover: #221a17;
-  --border: rgba(255, 255, 255, 0.07);
+  color-scheme: dark;
+  --bg-deep: #09090b;
+  --bg-surface: #0e0e11;
+  --bg-card: rgba(20, 20, 23, 0.76);
+  --bg-card-hover: rgba(26, 26, 30, 0.88);
+  --border: rgba(255, 255, 255, 0.08);
   --border-light: rgba(255, 255, 255, 0.14);
-  --border-peach: rgba(255, 178, 153, 0.28);
-  --peach: #ffb299;
-  --peach-light: #fcd5ce;
-  --peach-glow: rgba(255, 178, 153, 0.35);
-  --sunset: #f97316;
-  --cream: #fff2ec;
-  --text-primary: #fff2ec;
-  --text-secondary: #a89993;
-  --text-muted: #736560;
-  --emerald: #10b981;
-  --emerald-glow: rgba(16, 185, 129, 0.25);
-  --amber: #f59e0b;
-  --rose: #f43f5e;
-  --purple: #a855f7;
+  --border-peach: rgba(255, 255, 255, 0.16);
+  --peach: #fafafa;
+  --peach-light: #e4e4e8;
+  --peach-glow: rgba(255, 255, 255, 0.18);
+  --sunset: #d4d4d8;
+  --cream: #fafafa;
+  --text-primary: #fafafa;
+  --text-secondary: #b2b2bc;
+  --text-muted: #8e8e98;
+  --emerald: #34d399;
+  --emerald-glow: rgba(52, 211, 153, 0.22);
+  --amber: #fbbf24;
+  --rose: #fb7185;
+  --purple: #a1a1aa;
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
 
 body {
-  background: radial-gradient(circle at 50% -10%, rgba(255, 178, 153, 0.10), transparent 60%),
-              radial-gradient(circle at 90% 90%, rgba(249, 115, 22, 0.05), transparent 50%),
+  background: radial-gradient(80% 42% at 50% -8%, rgba(255, 255, 255, 0.055), transparent 70%),
               var(--bg-deep);
   color: var(--text-primary);
-  font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   min-height: 100vh;
   overflow-x: hidden;
   position: relative;
   display: flex;
   flex-direction: column;
+  -webkit-font-smoothing: antialiased;
 }
 
 /* Scrollbar */
 ::-webkit-scrollbar { width: 6px; height: 6px; }
 ::-webkit-scrollbar-track { background: var(--bg-deep); }
-::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.12); border-radius: 9999px; }
-::-webkit-scrollbar-thumb:hover { background: var(--peach); }
+::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.14); border-radius: 9999px; }
+::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, 0.35); }
 
-/* Top Floating Capsule Navbar */
+/* Top Studio Header */
 .top-navbar {
   position: sticky;
   top: 0;
   z-index: 100;
-  height: 68px;
+  height: 64px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding: 0 28px;
-  background: rgba(12, 9, 8, 0.85);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
+  background: rgba(9, 9, 11, 0.82);
+  backdrop-filter: blur(20px) saturate(1.2);
+  -webkit-backdrop-filter: blur(20px) saturate(1.2);
   border-bottom: 1px solid var(--border);
 }
 
@@ -82,23 +83,24 @@ body {
   width: 34px;
   height: 34px;
   border-radius: 10px;
-  background: linear-gradient(135deg, var(--peach), var(--sunset));
+  background: linear-gradient(180deg, #ffffff 0%, #e4e4e8 100%);
   display: flex;
   align-items: center;
   justify-content: center;
-  color: #120e0d;
+  color: #09090b;
   font-size: 16px;
-  box-shadow: 0 0 15px var(--peach-glow);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.85) inset, 0 8px 20px rgba(0, 0, 0, 0.6);
 }
 
 .brand-title {
-  font-size: 19px;
-  font-weight: 800;
-  letter-spacing: -0.4px;
-  color: #fff;
+  font-size: 18px;
+  font-weight: 750;
+  letter-spacing: -0.03em;
+  color: #fafafa;
 }
 .brand-title span {
-  color: var(--peach);
+  color: #a1a1aa;
+  font-weight: 600;
 }
 
 .nav-actions {
@@ -248,10 +250,13 @@ body {
 .hero-content h1 {
   font-size: clamp(34px, 5.2vw, 54px);
   font-weight: 800;
-  line-height: 1.08;
-  letter-spacing: -1.2px;
+  line-height: 1.06;
+  letter-spacing: -0.04em;
   margin-bottom: 20px;
-  color: #fff;
+  background: linear-gradient(180deg, #ffffff 12%, #c6c6d1 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
 }
 
 .hero-content p {
@@ -275,23 +280,22 @@ body {
   display: inline-flex;
   align-items: center;
   gap: 10px;
-  padding: 13px 26px;
-  border-radius: 9999px;
-  background: var(--peach);
-  color: #120e0d;
+  padding: 12px 24px;
+  border-radius: 12px;
+  background: linear-gradient(180deg, #ffffff 0%, #e4e4e8 100%);
+  color: #09090b;
   font-size: 14px;
-  font-weight: 800;
+  font-weight: 700;
   text-decoration: none;
-  border: none;
+  border: 1px solid rgba(255, 255, 255, 0.72);
   cursor: pointer;
-  transition: all 0.22s ease;
-  box-shadow: 0 4px 20px var(--peach-glow);
+  transition: transform 0.16s ease, box-shadow 0.16s ease;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.85) inset, 0 1px 2px rgba(0, 0, 0, 0.55), 0 10px 24px -8px rgba(0, 0, 0, 0.7);
   font-family: inherit;
 }
 .btn-peach-primary:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 6px 28px var(--peach-glow);
-  background: #ffc2b0;
+  transform: translateY(-1px);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.95) inset, 0 14px 30px -8px rgba(0, 0, 0, 0.8);
 }
 
 .btn-dark-capsule {
@@ -467,10 +471,12 @@ body {
 
 .addon-card {
   background: var(--bg-card);
-  border: 1px solid var(--border-peach);
-  border-radius: 24px;
+  backdrop-filter: blur(20px) saturate(1.2);
+  -webkit-backdrop-filter: blur(20px) saturate(1.2);
+  border: 1px solid var(--border-light);
+  border-radius: 16px;
   padding: 28px;
-  box-shadow: 0 14px 35px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.14) inset, 0 18px 40px -18px rgba(0, 0, 0, 0.78);
 }
 
 .addon-url-row {
@@ -1277,6 +1283,64 @@ ${AUTH_UI_STYLES}
       <div class="tracks-grid" id="tracks-results-list"></div>
     </div>
 
+    <!-- ============================================== -->
+    <!-- 5. PAGE: PLAYS (What's Playing & Leaderboard)  -->
+    <!-- ============================================== -->
+    <div class="app-page" id="page-plays">
+      <div class="page-head">
+        <h2>What&rsquo;s Playing</h2>
+        <p>Live anonymous play ledger: ranked top tracks, quality mix, and recent streams updated every 10 seconds.</p>
+      </div>
+
+      <div class="curiosity-grid-4">
+        <div class="curiosity-card">
+          <div class="curiosity-card-label">▶ Total Plays</div>
+          <div class="curiosity-card-metric" id="plays-total-count">0</div>
+          <div class="curiosity-card-sub">Streams resolved this session</div>
+        </div>
+        <div class="curiosity-card">
+          <div class="curiosity-card-label">💿 Tracked Songs</div>
+          <div class="curiosity-card-metric" id="plays-unique-count">0</div>
+          <div class="curiosity-card-sub">Distinct tracks in ledger</div>
+        </div>
+        <div class="curiosity-card">
+          <div class="curiosity-card-label">✦ 24-bit Hi-Res</div>
+          <div class="curiosity-card-metric" style="color:var(--emerald);" id="plays-hires-count">0</div>
+          <div class="curiosity-card-sub">Atmos: <span id="plays-atmos-count">0</span></div>
+        </div>
+        <div class="curiosity-card">
+          <div class="curiosity-card-label">🎧 CD Lossless</div>
+          <div class="curiosity-card-metric" id="plays-cd-count">0</div>
+          <div class="curiosity-card-sub">High 320 kbps: <span id="plays-high-count">0</span></div>
+        </div>
+      </div>
+
+      <div class="quota-dashboard-grid" style="margin-top:20px;">
+        <div class="telemetry-panel">
+          <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:14px;">
+            <div>
+              <h3 style="margin:0; font-size:16px; font-weight:800; color:#fff;">Top Played Tracks</h3>
+              <p style="margin:4px 0 0 0; font-size:12px; color:var(--text-muted);">Ranked by plays and distinct listeners</p>
+            </div>
+            <button class="chip-btn" onclick="fetchPlays()">Refresh</button>
+          </div>
+          <div id="plays-top-list" style="display:flex; flex-direction:column; gap:10px;">
+            <div style="font-size:13px; color:var(--text-muted);">No plays recorded yet. Stream a track in Explorer or BitChord to populate the leaderboard.</div>
+          </div>
+        </div>
+
+        <div class="telemetry-panel">
+          <div style="margin-bottom:14px;">
+            <h3 style="margin:0; font-size:16px; font-weight:800; color:#fff;">Recent Plays</h3>
+            <p style="margin:4px 0 0 0; font-size:12px; color:var(--text-muted);">Minute-rounded anonymous stream feed</p>
+          </div>
+          <div id="plays-recent-list" style="display:flex; flex-direction:column; gap:10px;">
+            <div style="font-size:13px; color:var(--text-muted);">Waiting for live streams...</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
   </main>
 
   <!-- ============================================== -->
@@ -1302,6 +1366,11 @@ ${AUTH_UI_STYLES}
       <button class="dock-tab-btn" id="tab-btn-explorer" onclick="switchPage('explorer')">
         <span class="dock-tab-icon">🔍</span>
         <span>Explorer</span>
+      </button>
+
+      <button class="dock-tab-btn" id="tab-btn-plays" onclick="switchPage('plays')">
+        <span class="dock-tab-icon">▶</span>
+        <span>Plays</span>
       </button>
     </nav>
   </div>
@@ -1373,11 +1442,14 @@ ${AUTH_UI_HTML}
     if (pageId === 'curiosity') {
       fetchTelemetry(false);
     }
+    if (pageId === 'plays' && typeof window.fetchPlays === 'function') {
+      window.fetchPlays();
+    }
   };
 
   // Restore page from URL hash
   var initialHash = window.location.hash.replace('#', '');
-  if (['home', 'dashboard', 'curiosity', 'explorer'].indexOf(initialHash) !== -1) {
+  if (['home', 'dashboard', 'curiosity', 'explorer', 'plays'].indexOf(initialHash) !== -1) {
     switchPage(initialHash);
   }
 
@@ -1563,10 +1635,65 @@ ${AUTH_UI_HTML}
     }
   };
 
-  // Poll telemetry every 25s
+  // Poll telemetry every 25s & plays every 10s
   setInterval(function() {
     if (currentPage === 'curiosity') fetchTelemetry(false);
-  }, 25000);
+    if (currentPage === 'plays' && typeof window.fetchPlays === 'function') window.fetchPlays();
+  }, 10000);
+
+  window.fetchPlays = async function() {
+    var esc = function(v) {
+      return String(v || '').replace(/[&<>"']/g, function(ch) {
+        return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch] || ch;
+      });
+    };
+    try {
+      var res = await fetch('/api/plays');
+      var data = await res.json();
+      var tot = document.getElementById('plays-total-count');
+      var uniq = document.getElementById('plays-unique-count');
+      var hires = document.getElementById('plays-hires-count');
+      var atmos = document.getElementById('plays-atmos-count');
+      var cd = document.getElementById('plays-cd-count');
+      var high = document.getElementById('plays-high-count');
+      if (tot) tot.innerText = String(data.totalPlays || 0);
+      if (uniq) uniq.innerText = String(data.uniqueTracks || 0);
+      if (data.qualityMix) {
+        if (hires) hires.innerText = String(data.qualityMix.hires_24bit || 0);
+        if (atmos) atmos.innerText = String(data.qualityMix.dolby_atmos || 0);
+        if (cd) cd.innerText = String(data.qualityMix.lossless_16bit || 0);
+        if (high) high.innerText = String(data.qualityMix.high_320 || 0);
+      }
+      var topEl = document.getElementById('plays-top-list');
+      if (topEl && Array.isArray(data.topTracks)) {
+        topEl.innerHTML = data.topTracks.length === 0
+          ? '<div style="font-size:13px; color:var(--text-muted);">No plays recorded yet. Stream a track in Explorer or BitChord to populate the leaderboard.</div>'
+          : data.topTracks.map(function(t, idx) {
+              return '<div class="node-item-box" style="flex-direction:row; align-items:center; justify-content:space-between; gap:12px;">' +
+                '<div style="min-width:0;">' +
+                  '<div style="font-size:13px; font-weight:700; color:#fff; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">#' + (idx + 1) + ' &middot; ' + esc(t.title) + '</div>' +
+                  '<div style="font-size:12px; color:var(--text-muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">' + esc(t.artist || 'Unknown Artist') + (t.album ? ' &middot; ' + esc(t.album) : '') + '</div>' +
+                '</div>' +
+                '<span class="node-status-tag">' + esc(t.plays) + ' plays</span>' +
+              '</div>';
+            }).join('');
+      }
+      var recEl = document.getElementById('plays-recent-list');
+      if (recEl && Array.isArray(data.recent)) {
+        recEl.innerHTML = data.recent.length === 0
+          ? '<div style="font-size:13px; color:var(--text-muted);">Waiting for live streams...</div>'
+          : data.recent.map(function(r) {
+              return '<div class="node-item-box" style="flex-direction:row; align-items:center; justify-content:space-between; gap:12px;">' +
+                '<div style="min-width:0;">' +
+                  '<div style="font-size:13px; font-weight:700; color:#fff; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">' + esc(r.title) + '</div>' +
+                  '<div style="font-size:12px; color:var(--text-muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">' + esc(r.artist || 'Unknown Artist') + ' &middot; ' + esc(r.provider) + '</div>' +
+                '</div>' +
+                '<span class="node-status-tag">' + esc(r.qualityLabel) + '</span>' +
+              '</div>';
+            }).join('');
+      }
+    } catch (_e) {}
+  };
 
   // --- Auth & Modals ---
   window.openAuthModal = function() {
