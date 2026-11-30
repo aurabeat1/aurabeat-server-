@@ -367,7 +367,7 @@ export const AUTH_UI_SCRIPT = `
       if (el('header-user-email')) el('header-user-email').innerText = user.fullName || user.name || user.email;
       if (el('header-user-avatar')) el('header-user-avatar').innerText = (user.fullName || user.email || 'U')[0].toUpperCase();
       if (shouldOpenAddons && typeof window.switchPage === 'function') {
-        window.switchPage('dashboard');
+        window.switchPage('home');
       }
     } else {
       if (gate) gate.classList.remove('hidden');
@@ -663,7 +663,7 @@ export const AUTH_UI_SCRIPT = `
         try {
           var refreshed = await apiJson('/api/auth/refresh', { method: 'POST' });
           if (refreshed.user) {
-            setAuthenticatedState(refreshed.user, true);
+            setAuthenticatedState(refreshed.user, params.get('auth') === 'success');
             return;
           }
         } catch (_e) {}
