@@ -312,3 +312,29 @@ test('Mandatory Auth Gate UI includes Welcome to AuraBeat, Google/GitHub brandin
   assert.match(res.payload, /aurabeat-auth-gate/);
   assert.match(res.payload, /aurabeat-account-modal/);
 });
+
+test('GET /api/auth/providers dynamically detects trimmed GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET', async () => {
+  const prevId = process.env.GOOGLE_CLIENT_ID;
+  const prevSecret = process.env.GOOGLE_CLIENT_SECRET;
+  try {
+    delete process.env.GOOGLE_CLIENT_ID;
+    delete process.env.GOOGLE_CLIENT_SECRET;
+    const offRes = await app.inject({ method: 'GET', url: '/api/auth/providers' });
+    assert.equal(offRes.statusCode, 200);
+    assert.equal(JSON.parse(offRes.payload).google, false);
+
+    process.env.GOOGLE_CLIENT_ID = '  test-client-id.apps.googleusercontent.com  ';
+    process.env.GOOGLE_CLIENT_SECRET = '  test-client-secret  ';
+    const onRes = await app.inject({ method: 'GET', url: '/api/auth/providers' });
+    assert.equal(onRes.statusCode, 200);
+    const onData = JSON.parse(onRes.payload);
+    assert.equal(onData.google, true);
+    assert.equal(onData.emailPassword, true);
+    assert.equal(onData.guest, true);
+  } finally {
+    if (prevId === undefined) delete process.env.GOOGLE_CLIENT_ID;
+    else process.env.GOOGLE_CLIENT_ID = prevId;
+    if (prevSecret === undefined) delete process.env.GOOGLE_CLIENT_SECRET;
+    else process.env.GOOGLE_CLIENT_SECRET = prevSecret;
+  }
+});

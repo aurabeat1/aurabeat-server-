@@ -45,6 +45,11 @@ const positiveInt = (name: string, fallback: number): number => {
   return value;
 };
 
+const envTrimmed = (name: string): string | undefined => {
+  const val = process.env[name]?.trim();
+  return val ? val : undefined;
+};
+
 const envBool = (name: string, fallback: boolean): boolean => {
   const raw = process.env[name];
   if (raw === undefined || raw === '') return fallback;
@@ -81,15 +86,15 @@ export function loadConfig(): Config {
     adminPassword: process.env.ADMIN_PASSWORD ?? 'ReZen#QuantumFLAC-2026!Vault',
     supabaseUrl: process.env.SUPABASE_URL ?? 'https://dtqqvjcpsyolfvudtonv.supabase.co',
     supabaseKey: process.env.SUPABASE_KEY ?? 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImR0cXF2amNwc3lvbGZ2dWR0b252Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzI5NjE1MjMsImV4cCI6MjA4ODUzNzUyM30.MHb8G9ESsEyifBGbQv4jH5mpOS5bkm3c6nkzvmXvk9s',
-    googleClientId: process.env.GOOGLE_CLIENT_ID,
-    googleClientSecret: process.env.GOOGLE_CLIENT_SECRET,
-    githubClientId: process.env.GITHUB_CLIENT_ID,
-    githubClientSecret: process.env.GITHUB_CLIENT_SECRET,
-    discordClientId: process.env.DISCORD_CLIENT_ID,
-    discordClientSecret: process.env.DISCORD_CLIENT_SECRET,
-    appBaseUrl: process.env.APP_BASE_URL,
-    resendApiKey: process.env.RESEND_API_KEY,
-    authEmailFrom: process.env.AUTH_EMAIL_FROM,
+    googleClientId: envTrimmed('GOOGLE_CLIENT_ID'),
+    googleClientSecret: envTrimmed('GOOGLE_CLIENT_SECRET'),
+    githubClientId: envTrimmed('GITHUB_CLIENT_ID'),
+    githubClientSecret: envTrimmed('GITHUB_CLIENT_SECRET'),
+    discordClientId: envTrimmed('DISCORD_CLIENT_ID'),
+    discordClientSecret: envTrimmed('DISCORD_CLIENT_SECRET'),
+    appBaseUrl: envTrimmed('APP_BASE_URL'),
+    resendApiKey: envTrimmed('RESEND_API_KEY'),
+    authEmailFrom: envTrimmed('AUTH_EMAIL_FROM'),
     requireAuthForPublicAddon: envBool('REQUIRE_AUTH_FOR_PUBLIC_ADDON', false),
     atmosDetectionEnabled: envBool('ATMOS_DETECTION_ENABLED', true),
     atmosPassthroughEnabled: envBool('ATMOS_PASSTHROUGH_ENABLED', true),

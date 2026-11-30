@@ -357,25 +357,69 @@ function enforceAuthRateLimit(request: any, reply: any, bucket: string, maxReque
   return true;
 }
 
-app.get('/api/auth/config', async () => ({
-  supabaseUrl: config.supabaseUrl,
-  supabaseKey: config.supabaseKey,
-  providers: {
-    google: Boolean(config.googleClientId),
-    github: Boolean(config.githubClientId),
-    discord: Boolean(config.discordClientId),
+function readEnvOrConfig(envName: string, fallback?: string): string | undefined {
+  const raw = process.env[envName]?.trim();
+  return raw ? raw : fallback?.trim() || undefined;
+}
+
+function getOAuthCredentials() {
+  const googleClientId = readEnvOrConfig('GOOGLE_CLIENT_ID', config.googleClientId);
+  const googleClientSecret = readEnvOrConfig('GOOGLE_CLIENT_SECRET', config.googleClientSecret);
+  const githubClientId = readEnvOrConfig('GITHUB_CLIENT_ID', config.githubClientId);
+  const githubClientSecret = readEnvOrConfig('GITHUB_CLIENT_SECRET', config.githubClientSecret);
+  const discordClientId = readEnvOrConfig('DISCORD_CLIENT_ID', config.discordClientId);
+  const discordClientSecret = readEnvOrConfig('DISCORD_CLIENT_SECRET', config.discordClientSecret);
+  return {
+    google: { clientId: googleClientId, clientSecret: googleClientSecret, enabled: Boolean(googleClientId && googleClientSecret) },
+    github: { clientId: githubClientId, clientSecret: githubClientSecret, enabled: Boolean(githubClientId && githubClientSecret) },
+    discord: { clientId: discordClientId, clientSecret: discordClientSecret, enabled: Boolean(discordClientId && discordClientSecret) },
+  };
+}
+
+let oauthDiagnosticLogged = false;
+function logOAuthEnvPresenceOnce(): void {
+  if (oauthDiagnosticLogged) return;
+  oauthDiagnosticLogged = true;
+  const creds = getOAuthCredentials();
+  app.log.info({
+    oauthEnv: {
+      GOOGLE_CLIENT_ID: Boolean(creds.google.clientId),
+      GOOGLE_CLIENT_SECRET: Boolean(creds.google.clientSecret),
+      GITHUB_CLIENT_ID: Boolean(creds.github.clientId),
+      GITHUB_CLIENT_SECRET: Boolean(creds.github.clientSecret),
+      DISCORD_CLIENT_ID: Boolean(creds.discord.clientId),
+      DISCORD_CLIENT_SECRET: Boolean(creds.discord.clientSecret),
+    },
+  }, 'OAuth environment presence check');
+}
+
+app.get('/api/auth/config', async () => {
+  logOAuthEnvPresenceOnce();
+  const creds = getOAuthCredentials();
+  return {
+    supabaseUrl: config.supabaseUrl,
+    supabaseKey: config.supabaseKey,
+    providers: {
+      google: creds.google.enabled,
+      github: creds.github.enabled,
+      discord: creds.discord.enabled,
+      emailPassword: true,
+      guest: true,
+    },
+  };
+});
+
+app.get('/api/auth/providers', async () => {
+  logOAuthEnvPresenceOnce();
+  const creds = getOAuthCredentials();
+  return {
+    google: creds.google.enabled,
+    github: creds.github.enabled,
+    discord: creds.discord.enabled,
     emailPassword: true,
     guest: true,
-  },
-}));
-
-app.get('/api/auth/providers', async () => ({
-  google: Boolean(config.googleClientId),
-  github: Boolean(config.githubClientId),
-  discord: Boolean(config.discordClientId),
-  emailPassword: true,
-  guest: true,
-}));
+  };
+});
 
 app.post<{ Body?: { fullName?: string; email?: string; password?: string; confirmPassword?: string } }>(
   '/api/auth/register',
@@ -502,7 +546,9 @@ app.post<{ Body?: { refreshToken?: string } }>('/api/auth/refresh', async (reque
 });
 
 app.get<{ Querystring: { link?: string } }>('/api/auth/google/login', async (request, reply) => {
-  if (!config.googleClientId || !config.googleClientSecret) {
+  logOAuthEnvPresenceOnce();
+  const { google } = getOAuthCredentials();
+  if (!google.enabled || !google.clientId || !google.clientSecret) {
     return reply.redirect('/?auth_error=' + encodeURIComponent('Google OAuth is not configured on this server. Configure GOOGLE_CLIENT_ID & GOOGLE_CLIENT_SECRET.'));
   }
   const baseUrl = getBaseUrl(request, config);
@@ -516,12 +562,16 @@ app.get<{ Querystring: { link?: string } }>('/api/auth/google/login', async (req
     secure: process.env.NODE_ENV === 'production',
     maxAge: 600,
   });
-  return reply.redirect(getGoogleAuthUrl({ clientId: config.googleClientId, redirectUri, state }));
+  return reply.redirect(getGoogleAuthUrl({ clientId: google.clientId, redirectUri, state }));
 });
 
 app.get<{ Querystring: { code?: string; state?: string; error?: string } }>('/api/auth/google/callback', async (request, reply) => {
   if (request.query.error) {
     return reply.redirect('/?auth_error=' + encodeURIComponent(request.query.error === 'access_denied' ? 'Google sign-in was cancelled.' : request.query.error));
+  }
+  const { google } = getOAuthCredentials();
+  if (!google.enabled || !google.clientId || !google.clientSecret) {
+    return reply.redirect('/?auth_error=' + encodeURIComponent('Google OAuth is not configured on this server.'));
   }
   const { code, state } = request.query;
   const savedCookie = request.cookies['__rz_oauth_state'] ?? '';
@@ -536,12 +586,12 @@ app.get<{ Querystring: { code?: string; state?: string; error?: string } }>('/ap
   try {
     const { accessToken, idToken } = await exchangeGoogleCode({
       code,
-      clientId: config.googleClientId!,
-      clientSecret: config.googleClientSecret!,
+      clientId: google.clientId,
+      clientSecret: google.clientSecret,
       redirectUri,
     });
     const profile = idToken
-      ? await verifyGoogleIdToken(idToken, config.googleClientId!)
+      ? await verifyGoogleIdToken(idToken, google.clientId)
       : await fetchGoogleProfile(accessToken).then(p => ({
           provider: 'google' as const,
           providerUserId: p.providerUserId,
@@ -575,14 +625,15 @@ app.get<{ Querystring: { code?: string; state?: string; error?: string } }>('/ap
 });
 
 app.post<{ Body?: { idToken?: string; link?: boolean } }>('/api/auth/google/token', async (request, reply) => {
-  if (!config.googleClientId) {
+  const { google } = getOAuthCredentials();
+  if (!google.clientId) {
     return reply.code(503).send({ ok: false, error: 'Google OAuth is not configured on this server.' });
   }
   const idToken = request.body?.idToken;
   if (!idToken) throw badRequest('idToken is required');
   let profile;
   try {
-    profile = await verifyGoogleIdToken(idToken, config.googleClientId);
+    profile = await verifyGoogleIdToken(idToken, google.clientId);
   } catch (err: any) {
     return reply.code(401).send({ ok: false, error: err?.message || 'Invalid Google ID token' });
   }
