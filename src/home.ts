@@ -1277,6 +1277,14 @@ ${AUTH_UI_STYLES}
         <button class="chip-btn" onclick="quickSearch('The Weeknd')">The Weeknd</button>
       </div>
 
+      <div class="action-chips-row" id="explorer-tier-filters" style="margin-bottom:16px;">
+        <button type="button" class="chip-btn" data-exp-tier="all" onclick="setExplorerTier('all')" style="border-color:rgba(255,255,255,0.6); color:#fff; background:rgba(255,255,255,0.12);">All Tiers</button>
+        <button type="button" class="chip-btn" data-exp-tier="dolby_atmos" onclick="setExplorerTier('dolby_atmos')">Dolby Atmos</button>
+        <button type="button" class="chip-btn" data-exp-tier="hires_24bit" onclick="setExplorerTier('hires_24bit')">24-bit Hi-Res</button>
+        <button type="button" class="chip-btn" data-exp-tier="lossless_16bit" onclick="setExplorerTier('lossless_16bit')">CD Lossless</button>
+        <button type="button" class="chip-btn" data-exp-tier="high_320" onclick="setExplorerTier('high_320')">High 320 kbps</button>
+      </div>
+
       <div id="search-status" style="font-size:13px; color:var(--text-secondary); margin-bottom:12px;"></div>
 
       <!-- Tracks Results List -->
@@ -1809,6 +1817,30 @@ ${AUTH_UI_HTML}
   // --- Explorer & Search Engine ---
   var searchCache = [];
   var currentAudio = null;
+  var explorerTier = 'all';
+
+  function getExplorerParams() {
+    if (explorerTier === 'dolby_atmos') return { quality: 'max', atmos: 'true' };
+    if (explorerTier === 'hires_24bit') return { quality: 'max', atmos: 'false' };
+    if (explorerTier === 'lossless_16bit') return { quality: 'lossless', atmos: 'false' };
+    if (explorerTier === 'high_320') return { quality: 'high', atmos: 'false' };
+    return { quality: 'max', atmos: 'auto' };
+  }
+
+  window.setExplorerTier = function(tier) {
+    explorerTier = tier || 'all';
+    var btns = document.querySelectorAll('#explorer-tier-filters [data-exp-tier]');
+    btns.forEach(function(btn) {
+      var active = btn.getAttribute('data-exp-tier') === explorerTier;
+      btn.style.borderColor = active ? 'rgba(255,255,255,0.6)' : '';
+      btn.style.color = active ? '#fff' : '';
+      btn.style.background = active ? 'rgba(255,255,255,0.12)' : '';
+    });
+    var input = document.getElementById('search-query-input');
+    if (input && input.value.trim()) {
+      handleSearchSubmit();
+    }
+  };
 
   window.quickSearch = function(q) {
     var input = document.getElementById('search-query-input');
@@ -1824,12 +1856,13 @@ ${AUTH_UI_HTML}
     var query = input ? input.value.trim() : '';
     if (!query) return false;
 
+    var params = getExplorerParams();
     var status = document.getElementById('search-status');
-    if (status) status.innerHTML = '<span style="color:var(--peach);">Racing upstream lossless nodes for "' + query + '"...</span>';
+    if (status) status.innerHTML = '<span style="color:var(--peach);">Racing upstream nodes (' + params.quality.toUpperCase() + ' / atmos=' + params.atmos + ') for "' + query + '"...</span>';
     var list = document.getElementById('tracks-results-list');
     if (list) list.innerHTML = '';
 
-    fetch('/search?q=' + encodeURIComponent(query) + '&quality=max&atmos=auto')
+    fetch('/search?q=' + encodeURIComponent(query) + '&quality=' + encodeURIComponent(params.quality) + '&atmos=' + encodeURIComponent(params.atmos))
       .then(function(res) { return res.json(); })
       .then(function(data) {
         searchCache = data.tracks || [];
@@ -1873,8 +1906,9 @@ ${AUTH_UI_HTML}
       currentAudio = null;
     }
 
-    var streamApiUrl = '/stream/' + encodeURIComponent(t.id) + '?quality=LOSSLESS';
-    var proxyUrl = '/stream/' + encodeURIComponent(t.id) + '/audio?quality=LOSSLESS';
+    var params = getExplorerParams();
+    var streamApiUrl = '/stream/' + encodeURIComponent(t.id) + '?quality=' + encodeURIComponent(params.quality) + '&atmos=' + encodeURIComponent(params.atmos);
+    var proxyUrl = '/stream/' + encodeURIComponent(t.id) + '/audio?quality=' + encodeURIComponent(params.quality) + '&atmos=' + encodeURIComponent(params.atmos);
 
     fetch(streamApiUrl)
       .then(function(res) {
@@ -1883,7 +1917,8 @@ ${AUTH_UI_HTML}
       })
       .then(function(data) {
         if (!data || !data.url) throw new Error('No playable stream URL returned');
-        
+        if (typeof window.fetchPlays === 'function') window.fetchPlays();
+
         var audio = new Audio();
         currentAudio = audio;
 
@@ -1893,9 +1928,10 @@ ${AUTH_UI_HTML}
           audio.play().then(function() {
             if (status) {
               var fmt = (data.format || 'FLAC').toUpperCase();
+              var label = data.quality || fmt;
               status.innerHTML = '▶ <strong>Playing:</strong> ' + (t.title || 'Track') +
                 (t.artist ? ' &middot; ' + t.artist : '') +
-                ' &middot; <span style="color:var(--peach);">24-Bit / 192 kHz ' + fmt + ' Stream Active</span>' +
+                ' &middot; <span style="color:var(--peach);">' + label + ' (' + fmt + ')</span>' +
                 (isFallback ? ' <span style="font-size:11px;color:var(--text-muted);">(Gateway Audio Proxy)</span>' : '');
             }
           }).catch(function(err) {

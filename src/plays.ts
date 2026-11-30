@@ -219,7 +219,7 @@ export function classifyQualityTier(stream: QobuzStream): PlayQualityTier {
   if (fmt === 'mp3' || fmt === 'aac' || fmt === 'm4a') {
     return 'high_320';
   }
-  if ((stream.bitDepth ?? 0) >= 24 || (stream.sampleRate ?? 0) > 48_000 || /hi-?res/i.test(stream.quality ?? '')) {
+  if ((stream.bitDepth ?? 0) >= 24 || (stream.sampleRate ?? 0) > 48_000 || /hi-?res|^27$|^7$/i.test(stream.quality ?? '')) {
     return 'hires_24bit';
   }
   return 'lossless_16bit';
