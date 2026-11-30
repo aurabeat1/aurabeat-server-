@@ -142,6 +142,7 @@ export const AUTH_UI_HTML = `
 
         <button type="button" class="ab-primary-btn" onclick="abShowScreen('register')">Create New Account</button>
         <button type="button" class="ab-secondary-btn" onclick="abShowScreen('login')">Already have an account? Sign In</button>
+        <button type="button" class="ab-secondary-btn" id="ab-continue-home-btn" onclick="abContinueToHome()">Done / Go to Home</button>
       </div>
 
       <!-- Screen 2/3: Email & Password Sign In -->
@@ -386,6 +387,21 @@ export const AUTH_UI_SCRIPT = `
     if (!res.ok) throw new Error(data.error || ('Request failed (' + res.status + ')'));
     return data;
   }
+
+  window.abContinueToHome = async function() {
+    var btn = el('ab-continue-home-btn');
+    if (btn) btn.disabled = true;
+    try {
+      var data = await apiJson('/api/auth/guest', { method: 'POST' });
+      setAuthenticatedState(data.user || { email: 'guest@aurabeat.app', fullName: 'Guest', provider: 'guest' }, true);
+    } catch (_err) {
+      var gate = el('aurabeat-auth-gate');
+      if (gate) gate.classList.add('hidden');
+      if (typeof window.switchPage === 'function') window.switchPage('home');
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  };
 
   window.abSubmitLogin = async function(e) {
     e.preventDefault();
