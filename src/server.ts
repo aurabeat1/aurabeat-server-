@@ -1241,11 +1241,11 @@ function registerAddon(
 
   app.get(route('/manifest.json'), async (_request, reply) => reply.header('Cache-Control', 'public, max-age=3600, s-maxage=86400').send({
     ...manifest, resources: ['search', 'stream'], allowDownloads: 0,
-    settings: [{ key: 'quality', type: 'select', default: 'lossless', options: [
-      { label: 'Max (24-bit / 192 kHz)', value: 'max' },
-      { label: 'Lossless', value: 'lossless' },
-      { label: 'High', value: 'high' },
-      { label: 'Low', value: 'low' },
+    settings: [{ key: 'quality', type: 'select', default: 'max', options: [
+      { label: 'Hi-Res & Dolby Atmos (24-bit / 192 kHz FLAC)', value: 'max' },
+      { label: 'CD Lossless (16-bit / 44.1 kHz FLAC)', value: 'lossless' },
+      { label: 'High Fidelity (320 kbps AAC / MP3)', value: 'high' },
+      { label: 'Data Saver (96–128 kbps)', value: 'low' },
     ] }],
   }));
 
@@ -1486,17 +1486,52 @@ function parseQuality(value?: string): Quality {
   if (
     normalized === 'LOSSLESS' ||
     normalized === 'MAX' ||
+    normalized === 'BEST' ||
+    normalized === 'AUTO' ||
+    normalized === 'MAXIMUM' ||
     normalized === 'HI_RES' ||
     normalized === 'HIRES' ||
     normalized === 'HI-RES' ||
+    normalized === 'HI RES' ||
+    normalized === 'HIGH-RES' ||
+    normalized === 'HIGHRES' ||
     normalized === 'HI_RES_LOSSLESS' ||
     normalized === '192KHZ' ||
     normalized === '24BIT' ||
-    normalized === '27'
+    normalized === '27' ||
+    normalized === 'FLAC' ||
+    normalized === 'CD' ||
+    normalized === 'CD-QUALITY' ||
+    normalized === 'QUALITY' ||
+    normalized === 'ATMOS' ||
+    normalized === 'DOLBY_ATMOS' ||
+    normalized === 'DOLBY-ATMOS' ||
+    normalized === 'SPATIAL' ||
+    normalized === 'DOLBY'
   ) {
     return 'LOSSLESS';
   }
-  if (normalized === 'HIGH' || normalized === 'LOW') return normalized;
+  if (
+    normalized === 'HIGH' ||
+    normalized === '320' ||
+    normalized === 'MP3' ||
+    normalized === 'MP3-320' ||
+    normalized === 'MP3_320' ||
+    normalized === 'AAC'
+  ) {
+    return 'HIGH';
+  }
+  if (
+    normalized === 'LOW' ||
+    normalized === '128' ||
+    normalized === '96' ||
+    normalized === 'MIN' ||
+    normalized === 'MINIMUM' ||
+    normalized === 'SAVER' ||
+    normalized === 'DATA-SAVER'
+  ) {
+    return 'LOW';
+  }
   throw badRequest('quality must be MAX, LOSSLESS, HIGH, or LOW');
 }
 

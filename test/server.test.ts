@@ -80,8 +80,15 @@ test('GET /search rejects invalid quality', async () => {
 });
 
 test('GET /search accepts max and hi-res quality aliases as LOSSLESS', async () => {
-  for (const q of ['max', 'MAX', 'hi_res', 'HI_RES_LOSSLESS', '192khz', '27']) {
-    assert.equal((await import('../src/server.js')).parseQuality(q), 'LOSSLESS');
+  const { parseQuality } = await import('../src/server.js');
+  for (const q of ['max', 'MAX', 'hi_res', 'HI_RES_LOSSLESS', '192khz', '27', 'flac', 'cd', 'atmos']) {
+    assert.equal(parseQuality(q), 'LOSSLESS');
+  }
+  for (const q of ['high', '320', 'mp3', 'aac']) {
+    assert.equal(parseQuality(q), 'HIGH');
+  }
+  for (const q of ['low', '128', '96', 'saver']) {
+    assert.equal(parseQuality(q), 'LOW');
   }
   const bad = await app.inject({ method: 'GET', url: '/search?q=test&quality=INVALID' });
   assert.equal(bad.statusCode, 400);
