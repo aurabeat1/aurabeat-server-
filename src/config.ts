@@ -23,12 +23,30 @@ export interface Config {
   discordClientId?: string;
   discordClientSecret?: string;
   appBaseUrl?: string;
+  atmosDetectionEnabled: boolean;
+  atmosPassthroughEnabled: boolean;
+  audioAutoInspect: boolean;
+  openJocEnabled: boolean;
+  openJocBinaryPath?: string;
+  audioInspectionTimeoutMs: number;
+  audioMaxMetadataSize: number;
+  openJocTimeoutMs: number;
+  openJocMaxConcurrency: number;
 }
 
 const positiveInt = (name: string, fallback: number): number => {
   const value = Number(process.env[name] ?? fallback);
   if (!Number.isInteger(value) || value <= 0) throw new Error(`${name} must be a positive integer`);
   return value;
+};
+
+const envBool = (name: string, fallback: boolean): boolean => {
+  const raw = process.env[name];
+  if (raw === undefined || raw === '') return fallback;
+  const norm = raw.trim().toLowerCase();
+  if (norm === 'true' || norm === '1' || norm === 'yes') return true;
+  if (norm === 'false' || norm === '0' || norm === 'no') return false;
+  return fallback;
 };
 
 export function loadConfig(): Config {
@@ -63,5 +81,14 @@ export function loadConfig(): Config {
     discordClientId: process.env.DISCORD_CLIENT_ID,
     discordClientSecret: process.env.DISCORD_CLIENT_SECRET,
     appBaseUrl: process.env.APP_BASE_URL,
+    atmosDetectionEnabled: envBool('ATMOS_DETECTION_ENABLED', true),
+    atmosPassthroughEnabled: envBool('ATMOS_PASSTHROUGH_ENABLED', true),
+    audioAutoInspect: envBool('AUDIO_AUTO_INSPECT', false),
+    openJocEnabled: envBool('OPENJOC_ENABLED', false),
+    openJocBinaryPath: process.env.OPENJOC_BINARY_PATH,
+    audioInspectionTimeoutMs: positiveInt('AUDIO_INSPECTION_TIMEOUT_MS', 4000),
+    audioMaxMetadataSize: positiveInt('AUDIO_MAX_METADATA_SIZE', 65536),
+    openJocTimeoutMs: positiveInt('OPENJOC_TIMEOUT_MS', 15000),
+    openJocMaxConcurrency: positiveInt('OPENJOC_MAX_CONCURRENCY', 2),
   };
 }

@@ -53,8 +53,10 @@ export function getBaseUrl(request: { headers: Record<string, any>; protocol?: s
   if (config.appBaseUrl && /^https?:\/\//i.test(config.appBaseUrl)) {
     return config.appBaseUrl.replace(/\/+$/, '');
   }
-  const proto = (request.headers['x-forwarded-proto'] as string) || request.protocol || 'http';
-  const host = (request.headers['x-forwarded-host'] as string) || request.headers.host || request.hostname || 'localhost:3000';
+  const rawProto = (request.headers['x-forwarded-proto'] as string) || request.protocol || 'http';
+  const proto = rawProto.split(',')[0].trim() || 'http';
+  const rawHost = (request.headers['x-forwarded-host'] as string) || request.headers.host || request.hostname || 'localhost:3000';
+  const host = rawHost.split(',')[0].trim() || 'localhost:3000';
   return `${proto}://${host}`;
 }
 

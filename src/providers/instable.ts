@@ -17,12 +17,33 @@ export class InstableProvider implements QobuzProvider {
   async getStream(trackId: string, quality: Quality, _atmos: string): Promise<QobuzStream | null> {
     const cleanId = trackId.includes(':') ? trackId.slice(trackId.lastIndexOf(':') + 1) : trackId;
     if (!/^[A-Za-z0-9_-]+$/.test(cleanId)) return null;
-    const body = await this.request(`/api/player/stream/${encodeURIComponent(cleanId)}`, { quality: qualityId(quality) });
+    const candidates = quality === 'LOSSLESS' ? ['27', '7', '6'] : [qualityId(quality)];
+    let body: unknown;
+    for (let i = 0; i < candidates.length; i += 1) {
+      try {
+        body = await this.request(`/api/player/stream/${encodeURIComponent(cleanId)}`, { quality: candidates[i] });
+        if (isRecord(body) && typeof body.url === 'string' && /^https:\/\//i.test(body.url)) {
+          break;
+        }
+        body = undefined;
+      } catch (err) {
+        if (i === candidates.length - 1 || (err instanceof UpstreamError && err.status >= 500)) {
+          throw err;
+        }
+      }
+    }
     if (!isRecord(body) || typeof body.url !== 'string' || !/^https:\/\//i.test(body.url)) return null;
     return {
       url: body.url,
       format: mimeFormat(body.mimeType) ?? 'flac',
       quality: typeof body.quality === 'number' ? String(body.quality) : quality,
+      codec: typeof body.codec === 'string' ? body.codec : undefined,
+      container: typeof body.container === 'string' ? body.container : undefined,
+      sampleRate: typeof body.sampleRate === 'number' ? body.sampleRate : undefined,
+      bitDepth: typeof body.bitDepth === 'number' ? body.bitDepth : undefined,
+      channels: typeof body.channels === 'number' ? body.channels : undefined,
+      bitrate: typeof body.bitrate === 'number' ? body.bitrate : undefined,
+      duration: typeof body.duration === 'number' ? body.duration : undefined,
       manifest: 'none',
       encrypted: false,
     };

@@ -26,6 +26,14 @@ export class LastBabeProvider implements QobuzProvider {
       quality: stringValue(body.quality) ?? quality,
       codec: stringValue(body.codec),
       container: stringValue(body.container),
+      sampleRate: numberValue(body.sampleRate),
+      bitDepth: numberValue(body.bitDepth),
+      channels: numberValue(body.channels),
+      bitrate: numberValue(body.bitrate),
+      duration: numberValue(body.duration),
+      audioMode: stringValue(body.audioMode),
+      audioModes: Array.isArray(body.audioModes) ? body.audioModes.filter((x): x is string => typeof x === 'string') : undefined,
+      atmos: typeof body.atmos === 'boolean' ? body.atmos : undefined,
       manifest: body.manifest === 'hls' || body.manifest === 'dash' ? body.manifest : 'none',
       encrypted: body.encrypted === true,
     };
@@ -118,10 +126,13 @@ function toTrack(raw: Record<string, unknown>): QobuzTrack | null {
     artworkURL: typeof raw.artwork === 'string' ? raw.artwork : typeof raw.artworkURL === 'string' ? raw.artworkURL : undefined,
     format: typeof raw.format === 'string' ? raw.format : undefined,
     audioQuality: typeof raw.audioQuality === 'string' ? raw.audioQuality : undefined,
+    audioModes: Array.isArray(raw.audioModes) ? raw.audioModes.filter((x): x is string => typeof x === 'string') : undefined,
+    atmos: typeof raw.atmos === 'boolean' ? raw.atmos : undefined,
   };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> { return typeof value === 'object' && value !== null; }
 function stringValue(value: unknown): string | undefined { return typeof value === 'string' ? value : undefined; }
+function numberValue(value: unknown): number | undefined { return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : undefined; }
 function retryable(status: number): boolean { return status === 408 || status === 425 || status === 429 || status >= 500; }
 function delay(ms: number): Promise<void> { return new Promise(resolve => setTimeout(resolve, ms)); }

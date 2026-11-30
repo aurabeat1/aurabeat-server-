@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { PublicTrack, QobuzStream, QobuzTrack, Quality } from './types.js';
+import { buildSpatialMetadata } from './audio/spatial-metadata.js';
 
 const DEFAULT_ID_SECRET = 'qobuz-bitchord-id-secret-v1';
 
@@ -31,13 +32,48 @@ export function normalizeTrack(track: QobuzTrack, secret?: string): PublicTrack 
     duration: Number.isFinite(track.duration) && (track.duration as number) >= 0 ? track.duration : undefined,
     artworkURL: absoluteUrl(track.artworkURL), format: track.format?.toLowerCase(),
     audioQuality: track.audioQuality?.trim(), audioModes: track.audioModes, atmos: track.atmos,
+    ...(track.audio ? { audio: track.audio } : {}),
   };
 }
 
 export function streamResponse(stream: QobuzStream, requested: Quality): QobuzStream {
   if (!/^https:\/\//i.test(stream.url) || stream.encrypted === true) throw new Error('stream is not an openable HTTPS rendition');
   if (stream.manifest && !['none', 'hls', 'dash'].includes(stream.manifest)) throw new Error('unsupported manifest type');
-  return { ...stream, format: stream.format?.toLowerCase(), quality: stream.quality ?? requested };
+
+  let audio = stream.audio;
+  if (audio && audio.evidenceSource === 'upstream-metadata' && audio.atmosVerified) {
+    audio = {
+      ...audio,
+      atmos: false,
+      atmosVerified: false,
+      upstreamAtmosHint: true,
+    };
+  }
+  if (!audio && (stream.atmos === true || stream.audioMode || (stream.audioModes && stream.audioModes.length > 0))) {
+    audio = buildSpatialMetadata({
+      detection: { codec: 'unknown', container: 'unknown', evidenceSource: 'unknown' },
+      upstream: {
+        format: stream.format,
+        codec: stream.codec,
+        container: stream.container,
+        sampleRate: stream.sampleRate,
+        bitDepth: stream.bitDepth,
+        channels: stream.channels,
+        bitrate: stream.bitrate,
+        duration: stream.duration,
+        audioMode: stream.audioMode,
+        audioModes: stream.audioModes,
+        atmos: stream.atmos,
+      },
+    });
+  }
+
+  return {
+    ...stream,
+    format: stream.format?.toLowerCase(),
+    quality: stream.quality ?? requested,
+    ...(audio ? { audio } : {}),
+  };
 }
 
 function sign(encoded: string, secret: string): string {

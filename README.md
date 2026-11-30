@@ -157,6 +157,27 @@ Users can copy their private addon manifest URL or scan the dynamic QR code dire
 
 ---
 
+## ▲ Vercel Deployment
+
+ReZenOnance includes a ready-to-deploy Vercel Serverless Function entrypoint (`api/index.ts`) and `vercel.json` rewrite configuration:
+
+1. **Deploy via CLI or GitHub:**
+   ```bash
+   npx vercel --prod
+   ```
+   Or import the repository in the Vercel dashboard (Framework Preset: **Other**, Node.js `>=20`).
+2. **Recommended Vercel Environment Variables:**
+   - `QOBUZ_PROVIDER=multi`
+   - `QOBUZ_ID_SECRET=<random-secret>`
+   - `ADMIN_PASSWORD=<your-admin-password>`
+   - `APP_BASE_URL=https://<your-vercel-domain>` (optional; defaults to the request's `x-forwarded-host`)
+   - `SUPABASE_URL` / `SUPABASE_KEY` (optional; falls back to in-memory storage if omitted)
+3. **Verify after deploy:**
+   - `https://<your-vercel-domain>/health` -> `{"ok":true}`
+   - `https://<your-vercel-domain>/manifest.json` -> Addon manifest JSON for your player app.
+
+---
+
 ## 🔑 Authentication & Zero-Friction Access
 
 ReZenOnance does not depend on external authentication services and offers three flexible options:
@@ -201,10 +222,21 @@ Personal endpoints enforce strict quotas on stream resolution:
 ### 5. 🔐 Cryptographic Privacy & ID Signing
 - **Opaque Signed IDs**: Track identifiers are cryptographically signed with HMAC-SHA256 (`qobuz_...`) to prevent parameter tampering and brute-force ID guessing.
 - **Stateless Privacy**: Upstream authorization tokens, private backend URLs, and cookies are never leaked to public manifests or client logs.
-- **Strict Media Validation**: Only valid HTTPS streaming renditions with verified FLAC/DASH containers are returned; unencrypted or malformed URLs are rejected.
+- **Strict Media Validation**: Only valid HTTPS streaming renditions with verified FLAC/DASH/spatial containers are returned; unencrypted or malformed URLs are rejected.
+
+---
+
+## 🔊 Server-Side Spatial & Dolby Atmos Support
+
+ReZenOnance includes an isolated, zero-dependency server-side audio inspection and passthrough subsystem (`src/audio/`) documented in [`docs/AUDIO_ATMOS.md`](docs/AUDIO_ATMOS.md):
+
+- **Bitstream & Container Detection**: Distinguishes verified **E-AC-3 JOC** (via raw EMDF `0x5838` JOC/OAMD payloads or ISO BMFF `dec3` JOC extension signaling) from ordinary **E-AC-3**, **AC-3**, **Dolby TrueHD**, **FLAC**, **ALAC**, **AAC**, **MP3**, **WAV**, and **AIFF** without fabricating Atmos flags.
+- **Original-Byte Passthrough**: Streams audio with accurate `Content-Type`, HTTP `Range` / `206 Partial Content` support, zero transcoding, zero temp files, and client-disconnect cancellation.
+- **Optional OpenJOC Adapter**: Supports optional external [OpenJOC](https://github.com/chyinan/OpenJOC) (`Apache-2.0`) E-AC-3 JOC inspection/decoding when explicitly enabled (`OPENJOC_ENABLED=true`, `OPENJOC_BINARY_PATH`), falling back cleanly to passthrough otherwise.
+- **Capabilities Endpoint**: `GET /api/audio/capabilities` reports live detection, passthrough, and optional decoder status (`dolbyCertified: false`).
 
 ---
 
 ## 📄 License
 
-GPL-3.0 © [KATx-dev](https://github.com/KATx-dev)
+GPL-3.0 © [KATx-dev](https://github.com/KATx-dev) · See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for optional component attributions.

@@ -28,7 +28,12 @@ export class RemoteAddonProvider implements QobuzProvider {
       encrypted: body.encrypted === true,
       sampleRate: typeof body.sampleRate === 'number' ? body.sampleRate : undefined,
       bitDepth: typeof body.bitDepth === 'number' ? body.bitDepth : undefined,
+      channels: typeof body.channels === 'number' ? body.channels : undefined,
       bitrate: typeof body.bitrate === 'number' ? body.bitrate : undefined,
+      duration: typeof body.duration === 'number' ? body.duration : undefined,
+      audioMode: typeof body.audioMode === 'string' ? body.audioMode : undefined,
+      audioModes: Array.isArray(body.audioModes) ? body.audioModes.filter((x): x is string => typeof x === 'string') : undefined,
+      atmos: typeof body.atmos === 'boolean' ? body.atmos : undefined,
     };
   }
 
@@ -66,7 +71,18 @@ export class RemoteAddonProvider implements QobuzProvider {
         if (!response.ok) {
           const status = response.status;
           const retryable = isRetryableStatus(status);
-          const err = new UpstreamError(retryable ? 502 : status === 404 ? 404 : 400, 'Remote provider request failed');
+          const mappedStatus =
+            status === 404 ? 404 :
+            status === 429 || status === 503 ? 503 :
+            status === 401 || status === 403 || status >= 500 || status === 408 ? 502 :
+            400;
+          const msg =
+            status === 401 || status === 403 ? `Remote provider authentication failed (HTTP ${status})` :
+            status === 429 ? 'Remote provider rate limited (HTTP 429)' :
+            status === 503 ? 'Remote provider unavailable (HTTP 503)' :
+            status === 404 ? 'Remote provider endpoint or track not found (HTTP 404)' :
+            `Remote provider returned HTTP ${status}`;
+          const err = new UpstreamError(mappedStatus, msg);
           lastError = err;
           if (!retryable || attempt >= maxAttempts) throw err;
           await delay(backoffWithJitter(attempt));
@@ -77,7 +93,7 @@ export class RemoteAddonProvider implements QobuzProvider {
       } catch (error) {
         lastError = error;
         if (error instanceof UpstreamError) {
-          if (error.status !== 502 || attempt >= maxAttempts) throw error;
+          if ((error.status !== 502 && error.status !== 503) || attempt >= maxAttempts) throw error;
         } else if (attempt >= maxAttempts) {
           throw new UpstreamError(502, 'Remote provider request failed');
         }
@@ -108,6 +124,8 @@ function toTrack(raw: RecordValue): QobuzTrack | null {
     artworkURL: typeof raw.artworkURL === 'string' ? raw.artworkURL : typeof raw.artwork === 'string' ? raw.artwork : undefined,
     format,
     audioQuality,
+    audioModes: Array.isArray(raw.audioModes) ? raw.audioModes.filter((x): x is string => typeof x === 'string') : undefined,
+    atmos: typeof raw.atmos === 'boolean' ? raw.atmos : undefined,
   };
 }
 

@@ -1,3 +1,5 @@
+import type { AudioMetadataSummary } from './audio/audio-types.js';
+
 export type Quality = 'LOSSLESS' | 'HIGH' | 'LOW';
 
 export interface QobuzTrack {
@@ -11,6 +13,7 @@ export interface QobuzTrack {
   audioQuality?: string;
   audioModes?: string[];
   atmos?: boolean;
+  audio?: AudioMetadataSummary;
 }
 
 export interface QobuzStream {
@@ -23,8 +26,13 @@ export interface QobuzStream {
   encrypted?: boolean;
   sampleRate?: number;
   bitDepth?: number;
+  channels?: number;
   bitrate?: number;
+  duration?: number;
   audioMode?: string;
+  audioModes?: string[];
+  atmos?: boolean;
+  audio?: AudioMetadataSummary;
 }
 
 export interface QobuzProvider {

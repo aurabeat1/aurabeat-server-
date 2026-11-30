@@ -25,7 +25,7 @@ export class HttpQobuzProvider implements QobuzProvider {
     const cleanId = trackId.includes(':') ? trackId.slice(trackId.lastIndexOf(':') + 1) : trackId;
     const path = this.config.streamPath!.replace('{id}', encodeURIComponent(cleanId));
     const body = await this.request(path, { quality, atmos });
-    return isStream(body) ? body : null;
+    return sanitizeStream(body);
   }
 
   private async request(path: string, params: Record<string, string>): Promise<unknown> {
@@ -50,8 +50,12 @@ export class HttpQobuzProvider implements QobuzProvider {
           continue;
         }
         if (!response.ok) {
+          if (response.status === 401 || response.status === 403) {
+            throw new UpstreamError(502, `provider authentication failed (HTTP ${response.status})`);
+          }
           const retryable = response.status >= 500 || response.status === 408;
-          const err = new UpstreamError(502, `provider returned HTTP ${response.status}`);
+          const mappedStatus = response.status === 503 ? 503 : 502;
+          const err = new UpstreamError(mappedStatus, `provider returned HTTP ${response.status}`);
           if (!retryable || attempt >= maxAttempts) throw err;
           lastError = err;
           await delay(200 * (2 ** attempt) + Math.floor(Math.random() * 100));
@@ -90,6 +94,25 @@ function isRecord(value: unknown): value is Record<string, unknown> { return typ
 function isTrack(value: unknown): value is QobuzTrack {
   return isRecord(value) && typeof value.upstreamId === 'string' && typeof value.title === 'string';
 }
-function isStream(value: unknown): value is QobuzStream {
-  return isRecord(value) && typeof value.url === 'string' && /^https:\/\//i.test(value.url);
+function sanitizeStream(value: unknown): QobuzStream | null {
+  if (!isRecord(value) || typeof value.url !== 'string' || !/^https:\/\//i.test(value.url)) return null;
+  // Never accept an upstream-claimed `audio.atmosVerified = true` blindly;
+  // map raw fields so local inspection / normalizeTrack rules apply uniformly.
+  return {
+    url: value.url,
+    format: typeof value.format === 'string' ? value.format : undefined,
+    quality: typeof value.quality === 'string' ? value.quality : undefined,
+    codec: typeof value.codec === 'string' ? value.codec : undefined,
+    container: typeof value.container === 'string' ? value.container : undefined,
+    manifest: value.manifest === 'hls' || value.manifest === 'dash' ? value.manifest : value.manifest === 'none' ? 'none' : undefined,
+    encrypted: value.encrypted === true,
+    sampleRate: typeof value.sampleRate === 'number' ? value.sampleRate : undefined,
+    bitDepth: typeof value.bitDepth === 'number' ? value.bitDepth : undefined,
+    channels: typeof value.channels === 'number' ? value.channels : undefined,
+    bitrate: typeof value.bitrate === 'number' ? value.bitrate : undefined,
+    duration: typeof value.duration === 'number' ? value.duration : undefined,
+    audioMode: typeof value.audioMode === 'string' ? value.audioMode : undefined,
+    audioModes: Array.isArray(value.audioModes) ? value.audioModes.filter((x): x is string => typeof x === 'string') : undefined,
+    atmos: typeof value.atmos === 'boolean' ? value.atmos : undefined,
+  };
 }

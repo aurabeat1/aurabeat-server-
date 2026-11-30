@@ -40,7 +40,10 @@ export class QobuzDlProvider implements QobuzProvider {
         let body: unknown;
         try { body = await response.json(); } catch { throw new UpstreamError(502, 'Qobuz-DL provider returned invalid JSON'); }
         if (!response.ok) {
-          const error = new UpstreamError(retryableStatus(response.status) ? 502 : response.status === 404 ? 404 : 400, upstreamMessage(body));
+          const msg = upstreamMessage(body);
+          const isAuthFailure = response.status === 401 || response.status === 403 || /\b401\b|\b403\b/.test(msg);
+          const status = isAuthFailure || retryableStatus(response.status) ? 502 : response.status === 404 ? 404 : 400;
+          const error = new UpstreamError(status, msg);
           if (!retryableStatus(response.status) || attempt >= maxAttempts) throw error;
           lastError = error;
         } else if (isRecord(body) && body.success === false) {

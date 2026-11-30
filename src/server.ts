@@ -1,7 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
-import { Readable } from 'node:stream';
 import Fastify from 'fastify';
 import fastifyCookie from '@fastify/cookie';
 import { loadConfig, type Config } from './config.js';
@@ -9,6 +8,14 @@ import { homePage, legacyTvPage } from './home.js';
 import { TtlCache } from './cache.js';
 import { AppError, badRequest, notFound } from './errors.js';
 import { normalizeTrack, streamResponse, upstreamIdFromPublicId } from './normalize.js';
+import {
+  AudioInspector,
+  OpenJocDecoderAdapter,
+  clampMetadataBytes,
+  getServerAudioCapabilities,
+  redactUrlForLog,
+  streamPassthrough,
+} from './audio/index.js';
 import { createProvider, createSourceProvider, type IsolatedSource } from './providers/index.js';
 import { RacingProvider } from './providers/racing.js';
 import { RemoteAddonProvider } from './providers/remote-addon.js';
@@ -36,9 +43,19 @@ import { AddonDatabase } from './db.js';
 import type { QobuzProvider, Quality, PublicTrack } from './types.js';
 
 const config = loadConfig();
-const app = Fastify({ logger: { redact: ['req.headers.authorization', 'req.headers.cookie', '*.url'] } });
+const app = Fastify({
+  trustProxy: true,
+  logger: { redact: ['req.headers.authorization', 'req.headers.cookie', '*.url'] },
+});
 const db = new AddonDatabase(config);
 const racingEngine = createProvider(config);
+const audioInspector = new AudioInspector(config.cacheTtlMs);
+const openJocAdapter = new OpenJocDecoderAdapter({
+  enabled: config.openJocEnabled,
+  binaryPath: config.openJocBinaryPath,
+  timeoutMs: config.openJocTimeoutMs,
+  maxConcurrency: config.openJocMaxConcurrency,
+});
 
 // Hydrate dynamic provider settings from Supabase if configured
 if (db.isConfigured && 'getSources' in (racingEngine as any)) {
@@ -52,6 +69,7 @@ if (db.isConfigured && 'getSources' in (racingEngine as any)) {
           type: 'remote-addon',
           baseUrl: s.base_url,
           enabled: s.is_enabled !== false,
+          forwardsAtmosQuery: true,
           provider: new RemoteAddonProvider(config, s.base_url),
           healthStatus: s.health_status ?? 'operational',
         });
@@ -66,7 +84,29 @@ await app.register(fastifyCookie, {
   secret: config.idSecret,
 });
 
+function isPublicAddonCorsPath(urlPath: string): boolean {
+  const pathOnly = urlPath.split('?')[0] ?? '/';
+  if (pathOnly === '/health' || pathOnly === '/api/audio/capabilities' || pathOnly === '/api/telemetry') {
+    return true;
+  }
+  return (
+    pathOnly === '/manifest.json' ||
+    pathOnly === '/search' ||
+    pathOnly.startsWith('/stream/') ||
+    /^\/(?:[a-f]|u\/[^/]+)\/(?:manifest\.json|search|stream\/.*)$/.test(pathOnly)
+  );
+}
+
 app.addHook('onRequest', async (request, reply) => {
+  if (isPublicAddonCorsPath(request.url)) {
+    reply.header('Access-Control-Allow-Origin', '*');
+    reply.header('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
+    reply.header('Access-Control-Allow-Headers', 'Content-Type, Range, Authorization, X-Zombie-Tracker');
+    reply.header('Access-Control-Expose-Headers', 'Content-Range, Accept-Ranges, Content-Length, Content-Type');
+    if (request.method === 'OPTIONS') {
+      return reply.code(204).send();
+    }
+  }
   let tracker = request.cookies['__rz_tracker'];
   const zombieHeader = request.headers['x-zombie-tracker'] as string | undefined;
   if (!tracker && zombieHeader && /^[a-f0-9]{32,64}$/i.test(zombieHeader)) {
@@ -103,12 +143,20 @@ app.get('/', async (_request, reply) => reply.type('text/html; charset=utf-8').s
 app.get('/tv', async (_request, reply) => reply.type('text/html; charset=utf-8').send(legacyTvPage));
 app.get('/health', async () => ({ ok: true }));
 
+app.get('/api/audio/capabilities', async () => {
+  const activeSources = 'getSources' in (racingEngine as any) ? (racingEngine as RacingProvider).getSources() : [];
+  return getServerAudioCapabilities(config, activeSources, audioInspector.getStats());
+});
+
 app.get('/api/telemetry', async () => {
-  const sources = ('getSources' in (racingEngine as any) ? (racingEngine as RacingProvider).getSources() : []).map(s => ({
+  const rawSources = 'getSources' in (racingEngine as any) ? (racingEngine as RacingProvider).getSources() : [];
+  const sources = rawSources.map(s => ({
     name: s.name,
     route: s.id === 'monochrome' ? '/c' : s.id === 'instable' ? '/f' : `/ext/${s.id}`,
     status: s.enabled !== false ? 'operational' : 'disabled',
     quality: s.id === 'monochrome' ? '24-bit / 192 kHz FLAC' : 'FLAC Lossless',
+    atmosSelectionSupported: Boolean(s.atmosSelectionSupported),
+    forwardsAtmosQuery: Boolean(s.forwardsAtmosQuery),
     latency: s.lastLatencyMs ?? (s.id === 'monochrome' ? 310 : 380),
   }));
 
@@ -119,6 +167,8 @@ app.get('/api/telemetry', async () => {
   const mins = Math.floor((uptimeSec % 3600) / 60);
   const secs = uptimeSec % 60;
 
+  const audioCapabilities = await getServerAudioCapabilities(config, rawSources, audioInspector.getStats());
+
   return {
     status: 'operational',
     timestamp: Date.now(),
@@ -126,6 +176,7 @@ app.get('/api/telemetry', async () => {
     uptimeFormatted: `${days > 0 ? days + 'd ' : ''}${hours}h ${mins}m ${secs}s`,
     totalSongsServed: totalStreamsServed,
     totalSearchesServed: totalSearchesServed,
+    audioCapabilities,
     system: {
       memoryUsedMb: Math.round(mem.rss / 1024 / 1024),
       heapUsedMb: Math.round(mem.heapUsed / 1024 / 1024),
@@ -583,6 +634,7 @@ app.post<{ Body?: { manifestUrl?: string } }>(
       type: 'remote-addon' as const,
       baseUrl: result.baseUrl!,
       enabled: true,
+      forwardsAtmosQuery: true,
       provider: new RemoteAddonProvider(config, result.baseUrl!),
       healthStatus: 'operational',
       lastLatencyMs: result.latencyMs,
@@ -633,23 +685,44 @@ app.delete<{ Params: { id: string } }>(
   }
 );
 
-registerAddon('', racingEngine, manifests.root);
-registerAddon('/u/:userSlug', racingEngine, manifests.root);
-registerAddon('/a', createSourceProvider(config, 'qobuzdl'), manifests.qobuzdl);
-registerAddon('/b', createSourceProvider(config, 'lastbabe'), manifests.lastbabe);
-registerAddon('/c', createSourceProvider(config, 'monochrome'), manifests.monochrome);
-registerAddon('/d', createSourceProvider(config, 'deezer'), manifests.deezer);
-registerAddon('/e', createSourceProvider(config, 'eljohnzc'), manifests.eljohnzc);
-registerAddon('/f', createSourceProvider(config, 'instable'), manifests.instable);
+registerAddon('', racingEngine, manifests.root, 'multi');
+registerAddon('/u/:userSlug', racingEngine, manifests.root, 'multi');
+registerAddon('/a', createSourceProvider(config, 'qobuzdl'), manifests.qobuzdl, 'qobuzdl');
+registerAddon('/b', createSourceProvider(config, 'lastbabe'), manifests.lastbabe, 'lastbabe');
+registerAddon('/c', createSourceProvider(config, 'monochrome'), manifests.monochrome, 'monochrome');
+registerAddon('/d', createSourceProvider(config, 'deezer'), manifests.deezer, 'deezer');
+registerAddon('/e', createSourceProvider(config, 'eljohnzc'), manifests.eljohnzc, 'eljohnzc');
+registerAddon('/f', createSourceProvider(config, 'instable'), manifests.instable, 'instable');
 
-function registerAddon(prefix: string, provider: QobuzProvider, manifest: { id: string; name: string; version: string }): void {
+function providerForwardsAtmosQuery(provider: QobuzProvider, sourceKey: string, upstreamId?: string): boolean {
+  if ('getSourceByTrackId' in (provider as any) && upstreamId) {
+    const src = (provider as RacingProvider).getSourceByTrackId(upstreamId);
+    if (src) return Boolean(src.atmosSelectionSupported || src.forwardsAtmosQuery);
+  }
+  if ('getSources' in (provider as any)) {
+    return (provider as RacingProvider).getSources().some(s => s.enabled !== false && (s.atmosSelectionSupported || s.forwardsAtmosQuery));
+  }
+  if (sourceKey === 'deezer' || sourceKey === 'eljohnzc') return true;
+  if (sourceKey === 'multi') return config.provider === 'http';
+  return false;
+}
+
+function registerAddon(
+  prefix: string,
+  provider: QobuzProvider,
+  manifest: { id: string; name: string; version: string },
+  sourceKey: string,
+): void {
   const searchCache = new TtlCache<PublicTrack[]>(config.cacheTtlMs);
   const route = (pathStr: string): string => `${prefix}${pathStr}` || '/';
 
   app.get(route('/manifest.json'), async (_request, reply) => reply.header('Cache-Control', 'public, max-age=3600, s-maxage=86400').send({
     ...manifest, resources: ['search', 'stream'], allowDownloads: 0,
     settings: [{ key: 'quality', type: 'select', default: 'lossless', options: [
-      { label: 'Lossless', value: 'lossless' }, { label: 'High', value: 'high' }, { label: 'Low', value: 'low' },
+      { label: 'Max (24-bit / 192 kHz)', value: 'max' },
+      { label: 'Lossless', value: 'lossless' },
+      { label: 'High', value: 'high' },
+      { label: 'Low', value: 'low' },
     ] }],
   }));
 
@@ -658,7 +731,11 @@ function registerAddon(prefix: string, provider: QobuzProvider, manifest: { id: 
     const query = request.query.q?.trim();
     if (!query) throw badRequest('q is required');
     const quality = parseQuality(request.query.quality);
-    const atmos = request.query.atmos ?? 'auto';
+    const atmos = parseAtmosMode(request.query.atmos);
+    if (atmos === 'true' && !providerForwardsAtmosQuery(provider, sourceKey)) {
+      app.log.info({ prefix: prefix || '/', sourceKey, atmos }, 'Atmos search skipped: provider does not support Atmos selection');
+      return reply.send({ tracks: [], atmosAvailable: false, reason: 'Provider does not support Dolby Atmos selection' });
+    }
     const key = `${query}\u0000${quality}\u0000${atmos}`;
     const cached = searchCache.get(key);
     if (cached) return reply.header('Cache-Control', 'public, max-age=30, s-maxage=300, stale-while-revalidate=600').send({ tracks: cached });
@@ -666,6 +743,9 @@ function registerAddon(prefix: string, provider: QobuzProvider, manifest: { id: 
       const tracks = (await provider.search(query, quality, atmos)).flatMap(track => {
         try { return [normalizeTrack(track, config.idSecret)]; } catch { return []; }
       });
+      if (atmos !== 'auto') {
+        app.log.info({ prefix: prefix || '/', atmos, quality, trackCount: tracks.length }, 'Atmos-aware search completed');
+      }
       searchCache.set(key, tracks);
       return reply.header('Cache-Control', 'public, max-age=30, s-maxage=300, stale-while-revalidate=600').send({ tracks });
     } catch (error) {
@@ -675,7 +755,7 @@ function registerAddon(prefix: string, provider: QobuzProvider, manifest: { id: 
     }
   });
 
-  app.get<{ Params: { id: string; userSlug?: string }; Querystring: { quality?: string; atmos?: string; audio?: string } }>(route('/stream/:id'), async (request, reply) => {
+  app.get<{ Params: { id: string; userSlug?: string }; Querystring: { quality?: string; atmos?: string; audio?: string; inspect?: string } }>(route('/stream/:id'), async (request, reply) => {
     totalStreamsServed++;
     if (request.params.userSlug) {
       const clientIp = (request.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || request.ip;
@@ -686,7 +766,7 @@ function registerAddon(prefix: string, provider: QobuzProvider, manifest: { id: 
       }
     }
     const quality = parseQuality(request.query.quality);
-    const atmos = request.query.atmos ?? 'auto';
+    const atmos = parseAtmosMode(request.query.atmos);
     const id = request.params.id;
     if (!/^qobuz_[A-Za-z0-9_-]{10,512}$/.test(id)) throw notFound('track not found');
 
@@ -697,8 +777,22 @@ function registerAddon(prefix: string, provider: QobuzProvider, manifest: { id: 
 
     const upstreamId = upstreamIdFromPublicId(id, config.idSecret);
     if (!upstreamId) throw notFound('track not available');
-    const stream = await provider.getStream(upstreamId, quality, atmos);
+    if (atmos === 'true' && !providerForwardsAtmosQuery(provider, sourceKey, upstreamId)) {
+      throw notFound('Dolby Atmos rendition is unavailable from this provider');
+    }
+
+    const shouldInspect = atmos === 'true' || config.audioAutoInspect || request.query.inspect === '1' || request.query.inspect === 'true';
+    const resolvedSourceId = resolveSourceKey(provider, sourceKey, upstreamId);
+    const stream = await resolveStreamWithInspection(provider, upstreamId, quality, atmos, shouldInspect, resolvedSourceId);
     if (!stream) throw notFound('track not available');
+
+    if (atmos === 'true' && !stream.audio?.atmosVerified) {
+      throw notFound('Dolby Atmos rendition unavailable: upstream stream has no verified E-AC-3 JOC evidence');
+    }
+    if (atmos === 'false' && stream.audio?.atmosVerified) {
+      throw notFound('Non-Atmos rendition requested, but upstream returned an Atmos stream');
+    }
+
     try { return reply.send(streamResponse(stream, quality)); } catch { throw notFound('track has no playable rendition'); }
   });
 
@@ -713,54 +807,141 @@ function registerAddon(prefix: string, provider: QobuzProvider, manifest: { id: 
       }
     }
     const quality = parseQuality(request.query.quality);
-    const atmos = request.query.atmos ?? 'auto';
+    const atmos = parseAtmosMode(request.query.atmos);
     const id = request.params.id;
     if (!/^qobuz_[A-Za-z0-9_-]{10,512}$/.test(id)) throw notFound('track not found');
     const upstreamId = upstreamIdFromPublicId(id, config.idSecret);
     if (!upstreamId) throw notFound('track not available');
-    const stream = await provider.getStream(upstreamId, quality, atmos);
+    if (atmos === 'true' && !providerForwardsAtmosQuery(provider, sourceKey, upstreamId)) {
+      throw notFound('Dolby Atmos rendition is unavailable from this provider');
+    }
+
+    const resolvedSourceId = resolveSourceKey(provider, sourceKey, upstreamId);
+    const stream = await resolveStreamWithInspection(provider, upstreamId, quality, atmos, atmos === 'true', resolvedSourceId);
     if (!stream || !stream.url) throw notFound('track has no playable rendition');
 
-    const upstreamHeaders: Record<string, string> = {
-      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36',
-      'Accept': '*/*',
-    };
-    if (stream.url.includes('monochrome.st')) {
-      upstreamHeaders['Referer'] = 'https://monochrome.st/';
-      upstreamHeaders['Origin'] = 'https://monochrome.st';
+    if (atmos === 'true' && !stream.audio?.atmosVerified) {
+      throw notFound('Dolby Atmos rendition unavailable: upstream stream has no verified E-AC-3 JOC evidence');
     }
-    if (request.headers.range) {
-      upstreamHeaders['Range'] = request.headers.range;
+    if (atmos === 'false' && stream.audio?.atmosVerified) {
+      throw notFound('Non-Atmos rendition requested, but upstream returned an Atmos stream');
     }
+    if (stream.audio?.atmosVerified && !config.atmosPassthroughEnabled) {
+      throw notFound('Dolby Atmos passthrough is disabled on this server');
+    }
+
+    const effectiveMaxBytes = Math.min(clampMetadataBytes(config.audioMaxMetadataSize), 262_144);
 
     try {
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 20000);
-      const upstreamRes = await fetch(stream.url, {
-        headers: upstreamHeaders,
-        signal: controller.signal,
-      }).finally(() => clearTimeout(timeout));
-
-      if (!upstreamRes.ok && upstreamRes.status !== 206) {
-        throw notFound(`upstream audio returned HTTP ${upstreamRes.status}`);
-      }
-
-      reply.code(upstreamRes.status);
-      const contentType = stream.format === 'flac' ? 'audio/flac' : (upstreamRes.headers.get('content-type') || 'audio/flac');
-      reply.header('Content-Type', contentType);
-      reply.header('Accept-Ranges', 'bytes');
-      reply.header('Access-Control-Allow-Origin', '*');
-      const contentRange = upstreamRes.headers.get('content-range');
-      if (contentRange) reply.header('Content-Range', contentRange);
-      const contentLength = upstreamRes.headers.get('content-length');
-      if (contentLength) reply.header('Content-Length', contentLength);
-
-      return reply.send(Readable.fromWeb(upstreamRes.body as any));
+      const bodyStream = await streamPassthrough({
+        request,
+        reply,
+        stream,
+        timeoutMs: Math.max(config.requestTimeoutMs, 20000),
+        maxMetadataBytes: effectiveMaxBytes,
+        detectionEnabled: config.atmosDetectionEnabled,
+        passthroughEnabled: config.atmosPassthroughEnabled,
+        inspector: audioInspector,
+        onMetadataDetected: (meta, inspection) => {
+          if (inspection.bytesInspected > 0) {
+            audioInspector.setCached(stream.url, inspection, effectiveMaxBytes);
+            audioInspector.recordOutcome(inspection, resolvedSourceId);
+            app.log.info({
+              sourceId: resolvedSourceId,
+              codec: meta.codec,
+              container: meta.container,
+              atmosVerified: meta.atmosVerified,
+              upstreamAtmosHint: Boolean(meta.upstreamAtmosHint),
+              evidenceSource: meta.evidenceSource,
+              confidence: meta.confidence,
+            }, 'Stream passthrough prefix inspected');
+          }
+        },
+      });
+      return reply.send(bodyStream);
     } catch (err: any) {
+      app.log.warn({ target: redactUrlForLog(stream.url), reason: err?.message }, 'Stream passthrough failed');
       if (err instanceof AppError) throw err;
       throw notFound(err.message || 'failed to stream audio');
     }
   });
+}
+
+function resolveSourceKey(provider: QobuzProvider, fallbackKey: string, upstreamId: string): string {
+  if ('getSourceByTrackId' in (provider as any)) {
+    const src = (provider as RacingProvider).getSourceByTrackId(upstreamId);
+    if (src) return src.id;
+  }
+  return fallbackKey;
+}
+
+async function resolveStreamWithInspection(
+  provider: QobuzProvider,
+  upstreamId: string,
+  quality: Quality,
+  atmos: string,
+  inspectRemote: boolean,
+  sourceId?: string,
+) {
+  const stream = await provider.getStream(upstreamId, quality, atmos);
+  if (!stream || !stream.url) return stream;
+
+  const effectiveMaxBytes = Math.min(clampMetadataBytes(config.audioMaxMetadataSize), 262_144);
+  if (config.atmosDetectionEnabled && !stream.audio) {
+    const cached = audioInspector.getCached(stream.url, effectiveMaxBytes);
+    if (cached) {
+      stream.audio = cached.metadata;
+    } else if (inspectRemote) {
+      const inspectHeaders: Record<string, string> = {};
+      if (stream.url.includes('monochrome.st')) {
+        inspectHeaders['Referer'] = 'https://monochrome.st/';
+        inspectHeaders['Origin'] = 'https://monochrome.st';
+      }
+      const inspected = await audioInspector.inspectRemoteStream({
+        url: stream.url,
+        headers: inspectHeaders,
+        timeoutMs: config.audioInspectionTimeoutMs,
+        maxMetadataBytes: effectiveMaxBytes,
+        atmosDetectionEnabled: config.atmosDetectionEnabled,
+        passthroughEnabled: config.atmosPassthroughEnabled,
+        upstreamHints: {
+          format: stream.format,
+          codec: stream.codec,
+          container: stream.container,
+          sampleRate: stream.sampleRate,
+          bitDepth: stream.bitDepth,
+          channels: stream.channels,
+          bitrate: stream.bitrate,
+          duration: stream.duration,
+          audioMode: stream.audioMode,
+          audioModes: stream.audioModes,
+          atmos: stream.atmos,
+        },
+      });
+      audioInspector.recordOutcome(inspected, sourceId);
+      if (inspected.warnings.length > 0 && inspected.bytesInspected === 0) {
+        app.log.warn({
+          sourceId,
+          target: redactUrlForLog(stream.url),
+          warnings: inspected.warnings,
+        }, 'Stream audio inspection failed or timed out');
+      } else {
+        app.log.info({
+          sourceId,
+          target: redactUrlForLog(stream.url),
+          codec: inspected.metadata.codec,
+          container: inspected.metadata.container,
+          atmosVerified: inspected.metadata.atmosVerified,
+          evidenceSource: inspected.metadata.evidenceSource,
+          confidence: inspected.metadata.confidence,
+        }, 'Stream audio inspection completed');
+      }
+      if (inspected.bytesInspected > 0 || inspected.warnings.length > 0) {
+        stream.audio = inspected.metadata;
+      }
+    }
+  }
+  return stream;
 }
 
 app.setErrorHandler((error, _request, reply) => {
@@ -771,9 +952,31 @@ app.setErrorHandler((error, _request, reply) => {
 });
 
 function parseQuality(value?: string): Quality {
-  const normalized = (value ?? 'LOSSLESS').toUpperCase();
-  if (normalized === 'LOSSLESS' || normalized === 'HIGH' || normalized === 'LOW') return normalized;
-  throw badRequest('quality must be LOSSLESS, HIGH, or LOW');
+  const normalized = (value ?? 'LOSSLESS').trim().toUpperCase();
+  if (
+    normalized === 'LOSSLESS' ||
+    normalized === 'MAX' ||
+    normalized === 'HI_RES' ||
+    normalized === 'HIRES' ||
+    normalized === 'HI-RES' ||
+    normalized === 'HI_RES_LOSSLESS' ||
+    normalized === '192KHZ' ||
+    normalized === '24BIT' ||
+    normalized === '27'
+  ) {
+    return 'LOSSLESS';
+  }
+  if (normalized === 'HIGH' || normalized === 'LOW') return normalized;
+  throw badRequest('quality must be MAX, LOSSLESS, HIGH, or LOW');
+}
+
+function parseAtmosMode(value?: string): 'auto' | 'true' | 'false' {
+  if (value === undefined || value === '') return 'auto';
+  const normalized = value.trim().toLowerCase();
+  if (normalized === 'auto') return 'auto';
+  if (normalized === 'true' || normalized === '1' || normalized === 'only' || normalized === 'require') return 'true';
+  if (normalized === 'false' || normalized === '0' || normalized === 'off') return 'false';
+  throw badRequest('atmos must be auto, true, or false');
 }
 
 const isDirectRun = process.argv[1] ? path.resolve(process.argv[1]) === fileURLToPath(import.meta.url) : false;
@@ -783,4 +986,4 @@ if (process.env.VERCEL !== '1' && process.env.NODE_ENV !== 'test' && isDirectRun
   }).catch(error => { app.log.error(error); process.exit(1); });
 }
 
-export { app, parseQuality };
+export { app, parseQuality, parseAtmosMode, audioInspector, openJocAdapter };

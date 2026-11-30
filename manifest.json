@@ -10,6 +10,7 @@
       "type": "select",
       "default": "lossless",
       "options": [
+        { "label": "Max (24-bit / 192 kHz)", "value": "max" },
         { "label": "Lossless", "value": "lossless" },
         { "label": "High", "value": "high" },
         { "label": "Low", "value": "low" }

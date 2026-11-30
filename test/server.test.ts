@@ -79,6 +79,14 @@ test('GET /search rejects invalid quality', async () => {
   assert.equal(res.statusCode, 400);
 });
 
+test('GET /search accepts max and hi-res quality aliases as LOSSLESS', async () => {
+  for (const q of ['max', 'MAX', 'hi_res', 'HI_RES_LOSSLESS', '192khz', '27']) {
+    assert.equal((await import('../src/server.js')).parseQuality(q), 'LOSSLESS');
+  }
+  const bad = await app.inject({ method: 'GET', url: '/search?q=test&quality=INVALID' });
+  assert.equal(bad.statusCode, 400);
+});
+
 test('GET /stream rejects malformed id', async () => {
   const res = await app.inject({ method: 'GET', url: '/stream/not_a_valid_id' });
   assert.equal(res.statusCode, 404);
@@ -333,6 +341,92 @@ test('Direct Auth endpoints: providers, guest session, and me', async () => {
   const claimData = JSON.parse(claimRes.payload);
   assert.equal(claimData.ok, true);
   assert.equal(claimData.email, guestData.user.email);
+});
+
+test('GET /api/audio/capabilities and /api/telemetry expose non-certified spatial metadata', async () => {
+  const capRes = await app.inject({ method: 'GET', url: '/api/audio/capabilities' });
+  assert.equal(capRes.statusCode, 200);
+  const caps = JSON.parse(capRes.payload);
+  assert.equal(caps.dolbyCertified, false);
+  assert.equal(typeof caps.autoInspectEnabled, 'boolean');
+  assert.equal(typeof caps.upstreamClaimsAtmos, 'boolean');
+  assert.equal(typeof caps.upstreamSuppliedAtmosStream, 'boolean');
+  assert.equal(typeof caps.atmosIndependentlyVerified, 'boolean');
+  assert.ok(Array.isArray(caps.unsupportedReasons));
+  assert.ok(caps.verificationModel);
+  assert.equal(caps.verificationModel.upstreamHintsAreUnverified, true);
+  assert.ok(Array.isArray(caps.providers));
+  assert.ok(caps.providers.some((p: any) => p.id === 'instable' && p.atmosSelectionSupported === false && p.forwardsAtmosQuery === false));
+  assert.ok(caps.providers.some((p: any) => p.id === 'deezer' && p.forwardsAtmosQuery === true && p.atmosSelectionSupported === false && p.canSupplyAtmos === 'unverified'));
+  assert.equal(caps.capabilities.detection.distinguishesEac3FromJoc, true);
+  assert.equal(caps.capabilities.passthrough.preservesOriginalBytes, true);
+  assert.equal(caps.capabilities.passthrough.rangeRequests, true);
+
+  const telRes = await app.inject({ method: 'GET', url: '/api/telemetry' });
+  assert.equal(telRes.statusCode, 200);
+  const tel = JSON.parse(telRes.payload);
+  assert.equal(tel.status, 'operational');
+  assert.ok(tel.audioCapabilities);
+  assert.equal(tel.audioCapabilities.dolbyCertified, false);
+});
+
+test('atmos query validation and clear unavailable handling on non-Atmos endpoints', async () => {
+  const badAtmos = await app.inject({ method: 'GET', url: '/search?q=test&atmos=invalid_mode' });
+  assert.equal(badAtmos.statusCode, 400);
+
+  const nonAtmosSearch = await app.inject({ method: 'GET', url: '/f/search?q=test&atmos=true' });
+  assert.equal(nonAtmosSearch.statusCode, 200);
+  const searchData = JSON.parse(nonAtmosSearch.payload);
+  assert.deepEqual(searchData.tracks, []);
+  assert.equal(searchData.atmosAvailable, false);
+
+  const validId = publicId({ upstreamId: 'instable:44900294', title: 'Hotel California' }, config.idSecret);
+  const nonAtmosStream = await app.inject({ method: 'GET', url: `/stream/${validId}?atmos=true` });
+  assert.equal(nonAtmosStream.statusCode, 404);
+  const errData = JSON.parse(nonAtmosStream.payload);
+  assert.match(errData.error, /Atmos rendition is unavailable/i);
+});
+
+test('Public addon endpoints emit CORS headers and handle OPTIONS preflight without exposing admin routes', async () => {
+  const manifestRes = await app.inject({ method: 'GET', url: '/manifest.json' });
+  assert.equal(manifestRes.statusCode, 200);
+  assert.equal(manifestRes.headers['access-control-allow-origin'], '*');
+
+  const userManifestRes = await app.inject({ method: 'GET', url: '/u/rz-test-slug/manifest.json' });
+  assert.equal(userManifestRes.statusCode, 200);
+  assert.equal(userManifestRes.headers['access-control-allow-origin'], '*');
+
+  const preflightRes = await app.inject({ method: 'OPTIONS', url: '/manifest.json' });
+  assert.equal(preflightRes.statusCode, 204);
+  assert.equal(preflightRes.headers['access-control-allow-origin'], '*');
+  assert.match(String(preflightRes.headers['access-control-allow-methods'] ?? ''), /GET/);
+
+  const adminRes = await app.inject({ method: 'GET', url: '/api/admin/overview' });
+  assert.equal(adminRes.headers['access-control-allow-origin'], undefined);
+});
+
+test('Vercel serverless handler (api/index.ts) serves /health and /manifest.json', async () => {
+  const http = await import('node:http');
+  const { default: vercelHandler } = await import('../api/index.js');
+  const server = http.createServer((req, res) => {
+    void vercelHandler(req, res);
+  });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const addr = server.address() as { port: number };
+    const healthRes = await fetch(`http://127.0.0.1:${addr.port}/health`);
+    assert.equal(healthRes.status, 200);
+    assert.deepEqual(await healthRes.json(), { ok: true });
+
+    const manifestRes = await fetch(`http://127.0.0.1:${addr.port}/manifest.json`);
+    assert.equal(manifestRes.status, 200);
+    assert.equal(manifestRes.headers.get('access-control-allow-origin'), '*');
+    const manifest = await manifestRes.json() as { id?: string; resources?: string[] };
+    assert.equal(manifest.id, 'com.bitchord.qobuz');
+    assert.deepEqual(manifest.resources, ['search', 'stream']);
+  } finally {
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  }
 });
 
 test.after(async () => {
