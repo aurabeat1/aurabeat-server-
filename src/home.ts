@@ -1,3 +1,5 @@
+import { AUTH_UI_HTML, AUTH_UI_SCRIPT, AUTH_UI_STYLES } from './auth-ui.js';
+
 export const homePage = `<!doctype html>
 <html lang="en">
 <head>
@@ -945,6 +947,7 @@ body {
 .auth-btn-guest:hover {
   background: rgba(255, 255, 255, 0.12);
 }
+${AUTH_UI_STYLES}
 </style>
 </head>
 <body>
@@ -1300,6 +1303,8 @@ body {
       <div id="qr-modal-url" style="font-size:11px; font-family:'JetBrains Mono',monospace; color:var(--text-muted); word-break:break-all;"></div>
     </div>
   </div>
+
+${AUTH_UI_HTML}
 
 <script>
 (function() {
@@ -1696,6 +1701,7 @@ body {
   };
 
 })();
+${AUTH_UI_SCRIPT}
 </script>
 </body>
 </html>

@@ -107,15 +107,34 @@ test('GET /api/auth/config returns Supabase config', async () => {
   assert.ok(data.supabaseKey);
 });
 
-test('POST /api/user/claim-addon enforces anti-sybil and sets __rz_tracker cookie', async () => {
+import { createAuthToken } from '../src/auth.js';
+
+function makeAuthHeader(email: string, id = `usr_${email}`): string {
+  const token = createAuthToken(
+    { id, email, name: 'Test User', provider: 'google', createdAt: Date.now() },
+    config.idSecret,
+  );
+  return `Bearer ${token}`;
+}
+
+test('POST /api/user/claim-addon requires auth, enforces anti-sybil, and sets __rz_tracker cookie', async () => {
   const randomEmail1 = `user_${Date.now()}_1@example.com`;
   const randomEmail2 = `user_${Date.now()}_2@example.com`;
 
-  // 1. First claim with email 1
+  // 0. Unauthenticated claim-addon must be rejected with 401
+  const unauthClaim = await app.inject({
+    method: 'POST',
+    url: '/api/user/claim-addon',
+    payload: { customSlug: `rz-unauth-${Date.now().toString(36)}` },
+  });
+  assert.equal(unauthClaim.statusCode, 401);
+
+  // 1. First claim with authenticated email 1
   const res1 = await app.inject({
     method: 'POST',
     url: '/api/user/claim-addon',
-    payload: { email: randomEmail1, customSlug: `rz-test-${Date.now().toString(36)}` },
+    headers: { authorization: makeAuthHeader(randomEmail1) },
+    payload: { customSlug: `rz-test-${Date.now().toString(36)}` },
   });
   assert.equal(res1.statusCode, 200);
   const data1 = JSON.parse(res1.payload);
@@ -135,20 +154,20 @@ test('POST /api/user/claim-addon enforces anti-sybil and sets __rz_tracker cooki
   const res2 = await app.inject({
     method: 'POST',
     url: '/api/user/claim-addon',
-    headers: { cookie: trackerCookie },
-    payload: { email: randomEmail1 },
+    headers: { cookie: trackerCookie, authorization: makeAuthHeader(randomEmail1) },
+    payload: {},
   });
   assert.equal(res2.statusCode, 200);
   const data2 = JSON.parse(res2.payload);
   assert.equal(data2.ok, true);
   assert.equal(data2.slug, data1.slug);
 
-  // 3. Sybil attempt: SAME cookie, DIFFERENT email -> must reject with 403 SYBIL_DETECTED
+  // 3. Sybil attempt: SAME cookie, DIFFERENT authenticated email -> must reject with 403 SYBIL_DETECTED
   const res3 = await app.inject({
     method: 'POST',
     url: '/api/user/claim-addon',
-    headers: { cookie: trackerCookie },
-    payload: { email: randomEmail2 },
+    headers: { cookie: trackerCookie, authorization: makeAuthHeader(randomEmail2) },
+    payload: {},
   });
   assert.equal(res3.statusCode, 403);
   const data3 = JSON.parse(res3.payload);
@@ -161,7 +180,8 @@ test('POST /api/user/claim-addon enforces anti-sybil and sets __rz_tracker cooki
   const resZombie = await app.inject({
     method: 'POST',
     url: '/api/user/claim-addon',
-    payload: { email: `user_${Date.now()}_3@example.com`, zombieTracker: rawTrackerToken },
+    headers: { authorization: makeAuthHeader(`user_${Date.now()}_3@example.com`) },
+    payload: { zombieTracker: rawTrackerToken },
   });
   assert.equal(resZombie.statusCode, 403);
   const dataZombie = JSON.parse(resZombie.payload);
@@ -176,7 +196,8 @@ test('POST /api/user/claim-addon enforces anti-sybil and sets __rz_tracker cooki
   const resHw1 = await app.inject({
     method: 'POST',
     url: '/api/user/claim-addon',
-    payload: { email: hwEmail1, hardwareFingerprint: testHwFingerprint },
+    headers: { authorization: makeAuthHeader(hwEmail1) },
+    payload: { hardwareFingerprint: testHwFingerprint },
   });
   assert.equal(resHw1.statusCode, 200);
 
@@ -184,7 +205,8 @@ test('POST /api/user/claim-addon enforces anti-sybil and sets __rz_tracker cooki
   const resHw2 = await app.inject({
     method: 'POST',
     url: '/api/user/claim-addon',
-    payload: { email: hwEmail2, hardwareFingerprint: testHwFingerprint },
+    headers: { authorization: makeAuthHeader(hwEmail2) },
+    payload: { hardwareFingerprint: testHwFingerprint },
   });
   assert.equal(resHw2.statusCode, 403);
   const dataHw2 = JSON.parse(resHw2.payload);
@@ -195,16 +217,28 @@ test('POST /api/user/claim-addon enforces anti-sybil and sets __rz_tracker cooki
   const resDisposable = await app.inject({
     method: 'POST',
     url: '/api/user/claim-addon',
-    payload: { email: 'baduser@tempmail.com' },
+    headers: { authorization: makeAuthHeader('baduser@tempmail.com') },
+    payload: {},
   });
   assert.equal(resDisposable.statusCode, 400);
   const dataDisposable = JSON.parse(resDisposable.payload);
   assert.match(dataDisposable.error, /Disposable or temporary email/);
 
-  // 7. Check quota endpoint
+  // 7. Check quota endpoint (requires auth + owner isolation)
+  const unauthQuota = await app.inject({ method: 'GET', url: `/api/user/quota/${data1.slug}` });
+  assert.equal(unauthQuota.statusCode, 401);
+
+  const otherQuota = await app.inject({
+    method: 'GET',
+    url: `/api/user/quota/${data1.slug}`,
+    headers: { authorization: makeAuthHeader(randomEmail2) },
+  });
+  assert.equal(otherQuota.statusCode, 403);
+
   const quotaRes = await app.inject({
     method: 'GET',
     url: `/api/user/quota/${data1.slug}`,
+    headers: { authorization: makeAuthHeader(randomEmail1) },
   });
   assert.equal(quotaRes.statusCode, 200);
   const quotaData = JSON.parse(quotaRes.payload);

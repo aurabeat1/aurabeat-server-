@@ -20,9 +20,14 @@ export interface Config {
   supabaseKey: string;
   googleClientId?: string;
   googleClientSecret?: string;
+  githubClientId?: string;
+  githubClientSecret?: string;
   discordClientId?: string;
   discordClientSecret?: string;
   appBaseUrl?: string;
+  resendApiKey?: string;
+  authEmailFrom?: string;
+  requireAuthForPublicAddon: boolean;
   atmosDetectionEnabled: boolean;
   atmosPassthroughEnabled: boolean;
   audioAutoInspect: boolean;
@@ -78,9 +83,14 @@ export function loadConfig(): Config {
     supabaseKey: process.env.SUPABASE_KEY ?? 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImR0cXF2amNwc3lvbGZ2dWR0b252Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzI5NjE1MjMsImV4cCI6MjA4ODUzNzUyM30.MHb8G9ESsEyifBGbQv4jH5mpOS5bkm3c6nkzvmXvk9s',
     googleClientId: process.env.GOOGLE_CLIENT_ID,
     googleClientSecret: process.env.GOOGLE_CLIENT_SECRET,
+    githubClientId: process.env.GITHUB_CLIENT_ID,
+    githubClientSecret: process.env.GITHUB_CLIENT_SECRET,
     discordClientId: process.env.DISCORD_CLIENT_ID,
     discordClientSecret: process.env.DISCORD_CLIENT_SECRET,
     appBaseUrl: process.env.APP_BASE_URL,
+    resendApiKey: process.env.RESEND_API_KEY,
+    authEmailFrom: process.env.AUTH_EMAIL_FROM,
+    requireAuthForPublicAddon: envBool('REQUIRE_AUTH_FOR_PUBLIC_ADDON', false),
     atmosDetectionEnabled: envBool('ATMOS_DETECTION_ENABLED', true),
     atmosPassthroughEnabled: envBool('ATMOS_PASSTHROUGH_ENABLED', true),
     audioAutoInspect: envBool('AUDIO_AUTO_INSPECT', false),

@@ -35,10 +35,16 @@ import {
   getGoogleAuthUrl,
   exchangeGoogleCode,
   fetchGoogleProfile,
+  verifyGoogleIdToken,
+  getGitHubAuthUrl,
+  exchangeGitHubCode,
+  fetchGitHubProfile,
   getDiscordAuthUrl,
   exchangeDiscordCode,
   fetchDiscordProfile,
 } from './auth.js';
+import { AuthRateLimiter } from './auth-security.js';
+import { AuraBeatAuthStore, AuthStoreError, toPublicUser, type AuthProviderName } from './auth-store.js';
 import { AddonDatabase } from './db.js';
 import type { QobuzProvider, Quality, PublicTrack } from './types.js';
 
@@ -48,6 +54,8 @@ const app = Fastify({
   logger: { redact: ['req.headers.authorization', 'req.headers.cookie', '*.url'] },
 });
 const db = new AddonDatabase(config);
+const authStore = new AuraBeatAuthStore(config);
+const authLimiter = new AuthRateLimiter();
 const racingEngine = createProvider(config);
 const audioInspector = new AudioInspector(config.cacheTtlMs);
 const openJocAdapter = new OpenJocDecoderAdapter({
@@ -218,33 +226,294 @@ function resolveTracker(cookieValue?: string, zombieValue?: string, headerZombie
   return randomBytes(24).toString('hex');
 }
 
+function getClientIp(request: any): string {
+  return (request.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || request.ip || 'unknown';
+}
+
+function setAuthCookies(reply: any, tokens: { accessToken: string; refreshToken?: string }): void {
+  const secure = process.env.NODE_ENV === 'production';
+  reply.setCookie('__rz_auth_session', tokens.accessToken, {
+    path: '/',
+    httpOnly: true,
+    sameSite: 'lax',
+    secure,
+    maxAge: 60 * 60 * 24 * 30,
+  });
+  if (tokens.refreshToken) {
+    reply.setCookie('__rz_refresh_token', tokens.refreshToken, {
+      path: '/api/auth',
+      httpOnly: true,
+      sameSite: 'lax',
+      secure,
+      maxAge: 60 * 60 * 24 * 30,
+    });
+  }
+}
+
+function clearAuthCookies(reply: any): void {
+  reply.clearCookie('__rz_auth_session', { path: '/' });
+  reply.clearCookie('__rz_refresh_token', { path: '/api/auth' });
+}
+
+async function sendAuthEmailIfConfigured(params: {
+  to: string;
+  subject: string;
+  html: string;
+}): Promise<boolean> {
+  if (!config.resendApiKey) return false;
+  try {
+    const res = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${config.resendApiKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        from: config.authEmailFrom || 'AuraBeat <no-reply@aurabeat.app>',
+        to: [params.to],
+        subject: params.subject,
+        html: params.html,
+      }),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+interface ResolvedAuthContext {
+  id: string;
+  email: string;
+  name: string;
+  sessionId?: string;
+  provider?: string;
+  isLegacyGuest?: boolean;
+  userProfile?: ReturnType<typeof toPublicUser>;
+}
+
+async function resolveAuthContext(request: any): Promise<ResolvedAuthContext | null> {
+  const sessionCookie = request.cookies['__rz_auth_session'];
+  const authHeader = request.headers.authorization;
+  const bearerToken = authHeader?.startsWith('Bearer ') ? authHeader.slice(7).trim() : undefined;
+  const token = bearerToken || sessionCookie;
+  if (!token) return null;
+
+  const active = await authStore.validateActiveSession(token);
+  if (active) {
+    return {
+      id: active.user.id,
+      email: active.user.email,
+      name: active.user.full_name,
+      sessionId: active.session.id,
+      userProfile: toPublicUser(active.user),
+    };
+  }
+
+  const legacy = verifyAuthToken(token, config.idSecret);
+  if (legacy) {
+    return {
+      id: legacy.id,
+      email: legacy.email,
+      name: legacy.name,
+      provider: legacy.provider,
+      isLegacyGuest: legacy.provider === 'guest',
+    };
+  }
+
+  if (bearerToken) {
+    const verified = await db.verifyUser(bearerToken);
+    if (verified) {
+      return {
+        id: verified.id,
+        email: verified.email,
+        name: verified.email.split('@')[0],
+        provider: 'google',
+      };
+    }
+  }
+  return null;
+}
+
+async function requireAuthenticatedUser(request: any, reply: any): Promise<ResolvedAuthContext | null> {
+  const ctx = await resolveAuthContext(request);
+  if (!ctx) {
+    reply.code(401).send({ ok: false, error: 'Authentication required. Please sign in to AuraBeat.' });
+    return null;
+  }
+  return ctx;
+}
+
+function enforceAuthRateLimit(request: any, reply: any, bucket: string, maxRequests: number, windowMs: number): boolean {
+  const ip = getClientIp(request);
+  const check = authLimiter.check(`${bucket}:${ip}`, maxRequests, windowMs);
+  if (!check.allowed) {
+    reply.header('Retry-After', String(check.retryAfterSec));
+    reply.code(429).send({
+      ok: false,
+      error: `Too many requests. Please try again in ${check.retryAfterSec} seconds.`,
+    });
+    return false;
+  }
+  return true;
+}
+
 app.get('/api/auth/config', async () => ({
   supabaseUrl: config.supabaseUrl,
   supabaseKey: config.supabaseKey,
   providers: {
     google: Boolean(config.googleClientId),
+    github: Boolean(config.githubClientId),
     discord: Boolean(config.discordClientId),
+    emailPassword: true,
     guest: true,
   },
 }));
 
 app.get('/api/auth/providers', async () => ({
   google: Boolean(config.googleClientId),
+  github: Boolean(config.githubClientId),
   discord: Boolean(config.discordClientId),
+  emailPassword: true,
   guest: true,
 }));
 
-app.get('/api/auth/google/login', async (request, reply) => {
+app.post<{ Body?: { fullName?: string; email?: string; password?: string; confirmPassword?: string } }>(
+  '/api/auth/register',
+  async (request, reply) => {
+    if (!enforceAuthRateLimit(request, reply, 'register', 10, 15 * 60 * 1000)) return;
+    const { user, verificationToken } = await authStore.registerEmailUser({
+      fullName: request.body?.fullName,
+      email: request.body?.email,
+      password: request.body?.password,
+      confirmPassword: request.body?.confirmPassword,
+      ipAddress: getClientIp(request),
+      userAgent: request.headers['user-agent'],
+    });
+    const baseUrl = getBaseUrl(request, config);
+    const verifyUrl = `${baseUrl}/?verify_token=${encodeURIComponent(verificationToken)}`;
+    const emailSent = await sendAuthEmailIfConfigured({
+      to: user.email,
+      subject: 'Verify your AuraBeat account',
+      html: `<p>Welcome to AuraBeat, ${user.fullName}!</p><p>Verify your email by opening <a href="${verifyUrl}">this link</a> or pasting code <code>${verificationToken}</code>.</p>`,
+    });
+    return reply.code(201).send({
+      ok: true,
+      requiresVerification: true,
+      user,
+      emailSent,
+      ...(emailSent || process.env.NODE_ENV === 'production' ? {} : { verificationToken }),
+    });
+  },
+);
+
+app.post<{ Body?: { token?: string } }>('/api/auth/verify-email', async (request, reply) => {
+  if (!enforceAuthRateLimit(request, reply, 'verify', 15, 15 * 60 * 1000)) return;
+  const { user, tokens } = await authStore.verifyEmailToken(request.body?.token, {
+    ipAddress: getClientIp(request),
+    userAgent: request.headers['user-agent'],
+  });
+  setAuthCookies(reply, tokens);
+  return reply.send({ ok: true, user, ...tokens });
+});
+
+app.post<{ Body?: { email?: string } }>('/api/auth/resend-verification', async (request, reply) => {
+  if (!enforceAuthRateLimit(request, reply, 'resend', 5, 15 * 60 * 1000)) return;
+  const res = await authStore.resendVerificationToken(request.body?.email);
+  let emailSent = false;
+  if (res.verificationToken && typeof request.body?.email === 'string') {
+    const baseUrl = getBaseUrl(request, config);
+    const verifyUrl = `${baseUrl}/?verify_token=${encodeURIComponent(res.verificationToken)}`;
+    emailSent = await sendAuthEmailIfConfigured({
+      to: request.body.email.trim().toLowerCase(),
+      subject: 'Verify your AuraBeat account',
+      html: `<p>Verify your email: <a href="${verifyUrl}">${verifyUrl}</a></p>`,
+    });
+  }
+  return reply.send({
+    ok: true,
+    emailSent,
+    ...(res.verificationToken && !emailSent && process.env.NODE_ENV !== 'production'
+      ? { verificationToken: res.verificationToken }
+      : {}),
+  });
+});
+
+app.post<{ Body?: { email?: string; password?: string } }>('/api/auth/login', async (request, reply) => {
+  if (!enforceAuthRateLimit(request, reply, 'login', 15, 15 * 60 * 1000)) return;
+  const { user, tokens } = await authStore.loginEmailUser({
+    email: request.body?.email,
+    password: request.body?.password,
+    ipAddress: getClientIp(request),
+    userAgent: request.headers['user-agent'],
+  });
+  setAuthCookies(reply, tokens);
+  return reply.send({ ok: true, user, ...tokens });
+});
+
+app.post<{ Body?: { email?: string } }>('/api/auth/forgot-password', async (request, reply) => {
+  if (!enforceAuthRateLimit(request, reply, 'forgot', 5, 15 * 60 * 1000)) return;
+  const res = await authStore.requestPasswordReset(request.body?.email, {
+    ipAddress: getClientIp(request),
+    userAgent: request.headers['user-agent'],
+  });
+  let emailSent = false;
+  if (res.resetToken && typeof request.body?.email === 'string') {
+    const baseUrl = getBaseUrl(request, config);
+    const resetUrl = `${baseUrl}/?reset_token=${encodeURIComponent(res.resetToken)}`;
+    emailSent = await sendAuthEmailIfConfigured({
+      to: request.body.email.trim().toLowerCase(),
+      subject: 'Reset your AuraBeat password',
+      html: `<p>Reset your AuraBeat password using <a href="${resetUrl}">this link</a> or token <code>${res.resetToken}</code>.</p>`,
+    });
+  }
+  return reply.send({
+    ok: true,
+    message: 'If an account exists for that email, password reset instructions have been issued.',
+    emailSent,
+    ...(res.resetToken && !emailSent && process.env.NODE_ENV !== 'production'
+      ? { resetToken: res.resetToken }
+      : {}),
+  });
+});
+
+app.post<{ Body?: { token?: string; newPassword?: string; confirmPassword?: string } }>(
+  '/api/auth/reset-password',
+  async (request, reply) => {
+    if (!enforceAuthRateLimit(request, reply, 'reset', 10, 15 * 60 * 1000)) return;
+    await authStore.resetPasswordWithToken({
+      token: request.body?.token,
+      newPassword: request.body?.newPassword,
+      confirmPassword: request.body?.confirmPassword,
+      ipAddress: getClientIp(request),
+      userAgent: request.headers['user-agent'],
+    });
+    return reply.send({ ok: true, message: 'Password updated. Please sign in with your new password.' });
+  },
+);
+
+app.post<{ Body?: { refreshToken?: string } }>('/api/auth/refresh', async (request, reply) => {
+  const rawRefresh = request.body?.refreshToken || request.cookies['__rz_refresh_token'];
+  const { user, tokens } = await authStore.refreshSessionWithRotation(rawRefresh, {
+    ipAddress: getClientIp(request),
+    userAgent: request.headers['user-agent'],
+  });
+  setAuthCookies(reply, tokens);
+  return reply.send({ ok: true, user, ...tokens });
+});
+
+app.get<{ Querystring: { link?: string } }>('/api/auth/google/login', async (request, reply) => {
   if (!config.googleClientId || !config.googleClientSecret) {
-    return reply.redirect('/?auth_error=' + encodeURIComponent('Google OAuth is not configured on this server. Please use Instant Access or configure GOOGLE_CLIENT_ID & GOOGLE_CLIENT_SECRET.'));
+    return reply.redirect('/?auth_error=' + encodeURIComponent('Google OAuth is not configured on this server. Configure GOOGLE_CLIENT_ID & GOOGLE_CLIENT_SECRET.'));
   }
   const baseUrl = getBaseUrl(request, config);
   const redirectUri = `${baseUrl}/api/auth/google/callback`;
   const state = randomBytes(16).toString('hex');
-  reply.setCookie('__rz_oauth_state', state, {
+  const linkMode = request.query.link === '1' ? '1' : '0';
+  reply.setCookie('__rz_oauth_state', `${state}:${linkMode}`, {
     path: '/',
     httpOnly: true,
     sameSite: 'lax',
+    secure: process.env.NODE_ENV === 'production',
     maxAge: 600,
   });
   return reply.redirect(getGoogleAuthUrl({ clientId: config.googleClientId, redirectUri, state }));
@@ -252,10 +521,11 @@ app.get('/api/auth/google/login', async (request, reply) => {
 
 app.get<{ Querystring: { code?: string; state?: string; error?: string } }>('/api/auth/google/callback', async (request, reply) => {
   if (request.query.error) {
-    return reply.redirect('/?auth_error=' + encodeURIComponent(request.query.error));
+    return reply.redirect('/?auth_error=' + encodeURIComponent(request.query.error === 'access_denied' ? 'Google sign-in was cancelled.' : request.query.error));
   }
   const { code, state } = request.query;
-  const savedState = request.cookies['__rz_oauth_state'];
+  const savedCookie = request.cookies['__rz_oauth_state'] ?? '';
+  const [savedState, linkMode] = savedCookie.split(':');
   if (!code || !state || state !== savedState) {
     return reply.redirect('/?auth_error=' + encodeURIComponent('Authentication state mismatch. Please try again.'));
   }
@@ -264,38 +534,142 @@ app.get<{ Querystring: { code?: string; state?: string; error?: string } }>('/ap
   const baseUrl = getBaseUrl(request, config);
   const redirectUri = `${baseUrl}/api/auth/google/callback`;
   try {
-    const { accessToken } = await exchangeGoogleCode({
+    const { accessToken, idToken } = await exchangeGoogleCode({
       code,
       clientId: config.googleClientId!,
       clientSecret: config.googleClientSecret!,
       redirectUri,
     });
-    const profile = await fetchGoogleProfile(accessToken);
-    const session: AuthSession = {
-      id: profile.id,
-      email: profile.email,
-      name: profile.name,
-      avatar: profile.avatar,
-      provider: 'google',
-      createdAt: Date.now(),
-    };
-    const token = createAuthToken(session, config.idSecret);
-    reply.setCookie('__rz_auth_session', token, {
-      path: '/',
-      httpOnly: true,
-      sameSite: 'lax',
-      secure: process.env.NODE_ENV === 'production',
-      maxAge: 60 * 60 * 24 * 30,
+    const profile = idToken
+      ? await verifyGoogleIdToken(idToken, config.googleClientId!)
+      : await fetchGoogleProfile(accessToken).then(p => ({
+          provider: 'google' as const,
+          providerUserId: p.providerUserId,
+          email: p.email,
+          emailVerified: p.emailVerified,
+          name: p.name,
+          avatar: p.avatar,
+        }));
+
+    if (linkMode === '1') {
+      const current = await resolveAuthContext(request);
+      if (!current?.userProfile) {
+        return reply.redirect('/?auth_error=' + encodeURIComponent('Sign in before linking Google.'));
+      }
+      await authStore.linkOAuthIdentity(current.id, profile, {
+        ipAddress: getClientIp(request),
+        userAgent: request.headers['user-agent'],
+      });
+      return reply.redirect('/?linked=google');
+    }
+
+    const { tokens } = await authStore.resolveOrCreateOAuthUser(profile, {
+      ipAddress: getClientIp(request),
+      userAgent: request.headers['user-agent'],
     });
+    setAuthCookies(reply, tokens);
     return reply.redirect('/?auth=success');
   } catch (err: any) {
     return reply.redirect('/?auth_error=' + encodeURIComponent(err.message || 'Google authentication failed'));
   }
 });
 
+app.post<{ Body?: { idToken?: string; link?: boolean } }>('/api/auth/google/token', async (request, reply) => {
+  if (!config.googleClientId) {
+    return reply.code(503).send({ ok: false, error: 'Google OAuth is not configured on this server.' });
+  }
+  const idToken = request.body?.idToken;
+  if (!idToken) throw badRequest('idToken is required');
+  let profile;
+  try {
+    profile = await verifyGoogleIdToken(idToken, config.googleClientId);
+  } catch (err: any) {
+    return reply.code(401).send({ ok: false, error: err?.message || 'Invalid Google ID token' });
+  }
+  if (request.body?.link) {
+    const current = await requireAuthenticatedUser(request, reply);
+    if (!current) return;
+    const identities = await authStore.linkOAuthIdentity(current.id, profile, {
+      ipAddress: getClientIp(request),
+      userAgent: request.headers['user-agent'],
+    });
+    return reply.send({ ok: true, identities });
+  }
+  const { user, tokens, isNewUser } = await authStore.resolveOrCreateOAuthUser(profile, {
+    ipAddress: getClientIp(request),
+    userAgent: request.headers['user-agent'],
+  });
+  setAuthCookies(reply, tokens);
+  return reply.send({ ok: true, user, isNewUser, ...tokens });
+});
+
+app.get<{ Querystring: { link?: string } }>('/api/auth/github/login', async (request, reply) => {
+  if (!config.githubClientId || !config.githubClientSecret) {
+    return reply.redirect('/?auth_error=' + encodeURIComponent('GitHub OAuth is not configured on this server. Configure GITHUB_CLIENT_ID & GITHUB_CLIENT_SECRET.'));
+  }
+  const baseUrl = getBaseUrl(request, config);
+  const redirectUri = `${baseUrl}/api/auth/github/callback`;
+  const state = randomBytes(16).toString('hex');
+  const linkMode = request.query.link === '1' ? '1' : '0';
+  reply.setCookie('__rz_oauth_state', `${state}:${linkMode}`, {
+    path: '/',
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: process.env.NODE_ENV === 'production',
+    maxAge: 600,
+  });
+  return reply.redirect(getGitHubAuthUrl({ clientId: config.githubClientId, redirectUri, state }));
+});
+
+app.get<{ Querystring: { code?: string; state?: string; error?: string } }>('/api/auth/github/callback', async (request, reply) => {
+  if (request.query.error) {
+    return reply.redirect('/?auth_error=' + encodeURIComponent(request.query.error === 'access_denied' ? 'GitHub sign-in was cancelled.' : request.query.error));
+  }
+  const { code, state } = request.query;
+  const savedCookie = request.cookies['__rz_oauth_state'] ?? '';
+  const [savedState, linkMode] = savedCookie.split(':');
+  if (!code || !state || state !== savedState) {
+    return reply.redirect('/?auth_error=' + encodeURIComponent('Authentication state mismatch. Please try again.'));
+  }
+  reply.clearCookie('__rz_oauth_state', { path: '/' });
+
+  const baseUrl = getBaseUrl(request, config);
+  const redirectUri = `${baseUrl}/api/auth/github/callback`;
+  try {
+    const { accessToken } = await exchangeGitHubCode({
+      code,
+      clientId: config.githubClientId!,
+      clientSecret: config.githubClientSecret!,
+      redirectUri,
+    });
+    const profile = await fetchGitHubProfile(accessToken);
+
+    if (linkMode === '1') {
+      const current = await resolveAuthContext(request);
+      if (!current?.userProfile) {
+        return reply.redirect('/?auth_error=' + encodeURIComponent('Sign in before linking GitHub.'));
+      }
+      await authStore.linkOAuthIdentity(current.id, profile, {
+        ipAddress: getClientIp(request),
+        userAgent: request.headers['user-agent'],
+      });
+      return reply.redirect('/?linked=github');
+    }
+
+    const { tokens } = await authStore.resolveOrCreateOAuthUser(profile, {
+      ipAddress: getClientIp(request),
+      userAgent: request.headers['user-agent'],
+    });
+    setAuthCookies(reply, tokens);
+    return reply.redirect('/?auth=success');
+  } catch (err: any) {
+    return reply.redirect('/?auth_error=' + encodeURIComponent(err.message || 'GitHub authentication failed'));
+  }
+});
+
 app.get('/api/auth/discord/login', async (request, reply) => {
   if (!config.discordClientId || !config.discordClientSecret) {
-    return reply.redirect('/?auth_error=' + encodeURIComponent('Discord OAuth is not configured on this server. Please use Instant Access or configure DISCORD_CLIENT_ID & DISCORD_CLIENT_SECRET.'));
+    return reply.redirect('/?auth_error=' + encodeURIComponent('Discord OAuth is not configured on this server. Configure DISCORD_CLIENT_ID & DISCORD_CLIENT_SECRET.'));
   }
   const baseUrl = getBaseUrl(request, config);
   const redirectUri = `${baseUrl}/api/auth/discord/callback`;
@@ -304,6 +678,7 @@ app.get('/api/auth/discord/login', async (request, reply) => {
     path: '/',
     httpOnly: true,
     sameSite: 'lax',
+    secure: process.env.NODE_ENV === 'production',
     maxAge: 600,
   });
   return reply.redirect(getDiscordAuthUrl({ clientId: config.discordClientId, redirectUri, state }));
@@ -339,13 +714,7 @@ app.get<{ Querystring: { code?: string; state?: string; error?: string } }>('/ap
       createdAt: Date.now(),
     };
     const token = createAuthToken(session, config.idSecret);
-    reply.setCookie('__rz_auth_session', token, {
-      path: '/',
-      httpOnly: true,
-      sameSite: 'lax',
-      secure: process.env.NODE_ENV === 'production',
-      maxAge: 60 * 60 * 24 * 30,
-    });
+    setAuthCookies(reply, { accessToken: token });
     return reply.redirect('/?auth=success');
   } catch (err: any) {
     return reply.redirect('/?auth_error=' + encodeURIComponent(err.message || 'Discord authentication failed'));
@@ -355,18 +724,24 @@ app.get<{ Querystring: { code?: string; state?: string; error?: string } }>('/ap
 app.post('/api/auth/guest', async (_request, reply) => {
   const session = createGuestSession();
   const token = createAuthToken(session, config.idSecret);
-  reply.setCookie('__rz_auth_session', token, {
-    path: '/',
-    httpOnly: true,
-    sameSite: 'lax',
-    secure: process.env.NODE_ENV === 'production',
-    maxAge: 60 * 60 * 24 * 30,
-  });
+  setAuthCookies(reply, { accessToken: token });
   return reply.send({ ok: true, user: session, token });
 });
 
-app.post('/api/auth/logout', async (_request, reply) => {
-  reply.clearCookie('__rz_auth_session', { path: '/' });
+app.post('/api/auth/logout', async (request, reply) => {
+  const ctx = await resolveAuthContext(request);
+  if (ctx?.sessionId) {
+    await authStore.revokeSession(ctx.id, ctx.sessionId);
+  }
+  clearAuthCookies(reply);
+  return reply.send({ ok: true });
+});
+
+app.post('/api/auth/logout-all', async (request, reply) => {
+  const ctx = await requireAuthenticatedUser(request, reply);
+  if (!ctx) return;
+  await authStore.revokeAllUserSessions(ctx.id);
+  clearAuthCookies(reply);
   return reply.send({ ok: true });
 });
 
@@ -381,46 +756,113 @@ app.get('/api/auth/me', async (request, reply) => {
     maxAge: 60 * 60 * 24 * 365,
   });
 
-  const sessionCookie = request.cookies['__rz_auth_session'];
-  const authHeader = request.headers.authorization;
-  const bearerToken = authHeader?.startsWith('Bearer ') ? authHeader.slice(7).trim() : undefined;
-  const sessionToken = sessionCookie || bearerToken;
-
-  let user: AuthSession | null = null;
-  if (sessionToken) {
-    user = verifyAuthToken(sessionToken, config.idSecret);
-  }
-
-  // Backward-compatibility: verify Supabase JWT if passed
-  if (!user && bearerToken) {
-    const verified = await db.verifyUser(bearerToken);
-    if (verified) {
-      user = {
-        id: verified.id,
-        email: verified.email,
-        name: verified.email.split('@')[0],
-        provider: 'google',
-        createdAt: Date.now(),
-      };
-    }
-  }
-
-  if (!user) {
+  const ctx = await resolveAuthContext(request);
+  if (!ctx) {
     return reply.send({ authenticated: false, user: null, tracker });
   }
 
-  const addon = await db.getAddonByEmail(user.email);
+  const addon = await db.getAddonByEmail(ctx.email);
+  const identities = ctx.userProfile ? await authStore.listUserIdentities(ctx.id) : [];
   return reply.send({
     authenticated: true,
-    user,
+    user: ctx.userProfile ?? { id: ctx.id, email: ctx.email, name: ctx.name, fullName: ctx.name, emailVerified: true, provider: ctx.provider },
+    sessionId: ctx.sessionId ?? null,
+    identities: identities.map(i => ({ provider: i.provider, email: i.provider_email, createdAt: i.created_at })),
     addon: addon ? { slug: addon.addon_slug, dailyLimit: addon.daily_limit, isRevoked: addon.is_revoked } : null,
     tracker,
   });
 });
 
-app.post<{ Body?: { email?: string; customSlug?: string; zombieTracker?: string; hardwareFingerprint?: string } }>(
+// --- Protected Account & Session Management Routes ---
+
+app.get('/api/account/profile', async (request, reply) => {
+  const ctx = await requireAuthenticatedUser(request, reply);
+  if (!ctx) return;
+  const identities = ctx.userProfile ? await authStore.listUserIdentities(ctx.id) : [];
+  return reply.send({
+    ok: true,
+    user: ctx.userProfile ?? { id: ctx.id, fullName: ctx.name, email: ctx.email, emailVerified: true, accountStatus: 'active', hasPassword: false },
+    identities: identities.map(i => ({ provider: i.provider, email: i.provider_email, createdAt: i.created_at })),
+  });
+});
+
+app.patch<{ Body?: { fullName?: string } }>('/api/account/profile', async (request, reply) => {
+  const ctx = await requireAuthenticatedUser(request, reply);
+  if (!ctx) return;
+  const updated = await authStore.updateUserProfile(ctx.id, request.body?.fullName);
+  return reply.send({ ok: true, user: updated });
+});
+
+app.get('/api/account/sessions', async (request, reply) => {
+  const ctx = await requireAuthenticatedUser(request, reply);
+  if (!ctx) return;
+  const sessions = await authStore.listUserSessions(ctx.id);
+  return reply.send({ ok: true, currentSessionId: ctx.sessionId ?? null, sessions });
+});
+
+app.delete<{ Params: { sessionId: string } }>('/api/account/sessions/:sessionId', async (request, reply) => {
+  const ctx = await requireAuthenticatedUser(request, reply);
+  if (!ctx) return;
+  const revoked = await authStore.revokeSession(ctx.id, request.params.sessionId);
+  if (!revoked) return reply.code(404).send({ ok: false, error: 'Session not found' });
+  if (request.params.sessionId === ctx.sessionId) clearAuthCookies(reply);
+  return reply.send({ ok: true });
+});
+
+app.get('/api/account/identities', async (request, reply) => {
+  const ctx = await requireAuthenticatedUser(request, reply);
+  if (!ctx) return;
+  const identities = await authStore.listUserIdentities(ctx.id);
+  return reply.send({
+    ok: true,
+    identities: identities.map(i => ({ provider: i.provider, email: i.provider_email, createdAt: i.created_at })),
+  });
+});
+
+app.delete<{ Params: { provider: string }; Body?: { password?: string } }>(
+  '/api/account/identities/:provider',
+  async (request, reply) => {
+    const ctx = await requireAuthenticatedUser(request, reply);
+    if (!ctx) return;
+    const provider = request.params.provider as AuthProviderName;
+    if (provider !== 'email' && provider !== 'google' && provider !== 'github' && provider !== 'discord') {
+      throw badRequest('Invalid provider');
+    }
+    const identities = await authStore.unlinkIdentity(ctx.id, provider, request.body?.password, {
+      ipAddress: getClientIp(request),
+      userAgent: request.headers['user-agent'],
+    });
+    return reply.send({
+      ok: true,
+      identities: identities.map(i => ({ provider: i.provider, email: i.provider_email, createdAt: i.created_at })),
+    });
+  },
+);
+
+app.get('/api/account/security-events', async (request, reply) => {
+  const ctx = await requireAuthenticatedUser(request, reply);
+  if (!ctx) return;
+  const events = await authStore.listSecurityEvents(ctx.id);
+  return reply.send({ ok: true, events });
+});
+
+app.post<{ Body?: { password?: string } }>('/api/account/delete', async (request, reply) => {
+  const ctx = await requireAuthenticatedUser(request, reply);
+  if (!ctx) return;
+  await authStore.deleteUserAccount(ctx.id, request.body?.password, {
+    ipAddress: getClientIp(request),
+    userAgent: request.headers['user-agent'],
+  });
+  clearAuthCookies(reply);
+  return reply.send({ ok: true });
+});
+
+app.post<{ Body?: { customSlug?: string; zombieTracker?: string; hardwareFingerprint?: string } }>(
   '/api/user/claim-addon',
   async (request, reply) => {
+    const authCtx = await requireAuthenticatedUser(request, reply);
+    if (!authCtx) return;
+
     const zombieHeader = request.headers['x-zombie-tracker'] as string | undefined;
     const tracker = resolveTracker(request.cookies['__rz_tracker'], request.body?.zombieTracker, zombieHeader);
 
@@ -433,46 +875,13 @@ app.post<{ Body?: { email?: string; customSlug?: string; zombieTracker?: string;
     });
 
     const fingerprint = db.hashDeviceFingerprint(tracker, config.idSecret);
-
-    const sessionCookie = request.cookies['__rz_auth_session'];
-    const authHeader = request.headers.authorization;
-    const bearerToken = authHeader?.startsWith('Bearer ') ? authHeader.slice(7).trim() : undefined;
-    const sessionToken = sessionCookie || bearerToken;
-
-    let userId: string | undefined;
-    let userEmail: string | undefined;
-
-    if (sessionToken) {
-      const sessionUser = verifyAuthToken(sessionToken, config.idSecret);
-      if (sessionUser) {
-        userId = sessionUser.id;
-        userEmail = sessionUser.email;
-      }
-    }
-
-    if (!userEmail && bearerToken) {
-      const verified = await db.verifyUser(bearerToken);
-      if (verified) {
-        userId = verified.id;
-        userEmail = verified.email;
-      }
-    }
-
-    if (!userEmail && request.body?.email) {
-      const candidate = request.body.email.trim().toLowerCase();
-      if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(candidate)) {
-        userEmail = candidate;
-      }
-    }
-
-    if (!userEmail) {
-      return reply.code(401).send({ error: 'Authentication required. Please sign in with Google or Email.' });
-    }
+    const userId = authCtx.id;
+    const userEmail = authCtx.email;
 
     if (isDisposableEmail(userEmail)) {
       return reply.code(400).send({
         ok: false,
-        error: 'Disposable or temporary email addresses are not permitted. Please sign in with Google or use a permanent email address.',
+        error: 'Disposable or temporary email addresses are not permitted.',
       });
     }
 
@@ -511,8 +920,14 @@ app.post<{ Body?: { email?: string; customSlug?: string; zombieTracker?: string;
 );
 
 app.get<{ Params: { slug: string } }>('/api/user/quota/:slug', async (request, reply) => {
+  const authCtx = await requireAuthenticatedUser(request, reply);
+  if (!authCtx) return;
   const slug = request.params.slug;
   if (!slug) throw badRequest('slug is required');
+  const addon = await db.getAddonBySlug(slug);
+  if (addon && addon.email !== authCtx.email && addon.user_id !== authCtx.id) {
+    return reply.code(403).send({ ok: false, error: 'Forbidden: you do not own this add-on configuration.' });
+  }
   const quota = await db.getQuotaStatus(slug);
   return reply.send({ ok: true, quota });
 });
@@ -945,6 +1360,13 @@ async function resolveStreamWithInspection(
 }
 
 app.setErrorHandler((error, _request, reply) => {
+  if (error instanceof AuthStoreError) {
+    return reply.code(error.statusCode).send({
+      ok: false,
+      error: error.message,
+      ...(error.code ? { code: error.code } : {}),
+    });
+  }
   if (error instanceof AppError) return reply.code(error.statusCode).send({ error: error.message });
   const candidate = error as { statusCode?: unknown; status?: unknown };
   const status = typeof candidate.statusCode === 'number' ? candidate.statusCode : typeof candidate.status === 'number' ? candidate.status : 500;
@@ -986,4 +1408,4 @@ if (process.env.VERCEL !== '1' && process.env.NODE_ENV !== 'test' && isDirectRun
   }).catch(error => { app.log.error(error); process.exit(1); });
 }
 
-export { app, parseQuality, parseAtmosMode, audioInspector, openJocAdapter };
+export { app, parseQuality, parseAtmosMode, audioInspector, openJocAdapter, authStore, authLimiter };
