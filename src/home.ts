@@ -1127,6 +1127,46 @@ ${AUTH_UI_STYLES}
             </div>
           </div>
         </div>
+
+        <!-- Active Music Providers -->
+        <div class="telemetry-panel" id="dashboard-providers-card" style="margin-top:20px;">
+          <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px;">
+            <div>
+              <h3 style="margin:0; font-size:16px; font-weight:800; color:#fff;">Available Music Providers</h3>
+              <p style="margin:4px 0 0 0; font-size:12px; color:var(--text-muted);">Live providers registered on this AuraBeat gateway, including Tidal Direct &amp; Qobuz Direct</p>
+            </div>
+          </div>
+          <div class="node-list-grid" id="dashboard-node-list">
+            <div class="node-item-box">
+              <div class="node-item-header">
+                <span class="node-name">Monochrome Lossless Core</span>
+                <span class="node-status-tag">Operational</span>
+              </div>
+              <div style="font-size:12px; color:var(--text-muted); font-family:'JetBrains Mono',monospace;">Route: /c &middot; 24-bit / 192 kHz FLAC</div>
+            </div>
+            <div class="node-item-box">
+              <div class="node-item-header">
+                <span class="node-name">Arcod Lossless Source</span>
+                <span class="node-status-tag">Operational</span>
+              </div>
+              <div style="font-size:12px; color:var(--text-muted); font-family:'JetBrains Mono',monospace;">Route: /f &middot; FLAC Lossless</div>
+            </div>
+            <div class="node-item-box">
+              <div class="node-item-header">
+                <span class="node-name">Qobuz Direct API</span>
+                <span class="node-status-tag">Standby</span>
+              </div>
+              <div style="font-size:12px; color:var(--text-muted); font-family:'JetBrains Mono',monospace;">Route: /g &middot; 24-bit / 192 kHz FLAC</div>
+            </div>
+            <div class="node-item-box">
+              <div class="node-item-header">
+                <span class="node-name">Tidal Direct API</span>
+                <span class="node-status-tag">Standby</span>
+              </div>
+              <div style="font-size:12px; color:var(--text-muted); font-family:'JetBrains Mono',monospace;">Route: /h &middot; 24-bit / 192 kHz FLAC &amp; Dolby Atmos</div>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -1471,7 +1511,36 @@ ${AUTH_UI_HTML}
         ramSub.innerText = 'Heap: ' + data.system.heapUsedMb + ' MB / RSS: ' + data.system.memoryUsedMb + ' MB';
       }
 
-      // Node Pings
+      // Node Pings & Provider Lists (Dashboard + Curiosity)
+      if (Array.isArray(data.sources) && data.sources.length > 0) {
+        var escapeHtml = function(str) {
+          return String(str || '').replace(/[&<>"']/g, function(ch) {
+            return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch] || ch;
+          });
+        };
+        var renderSourceCards = function(includePing) {
+          return data.sources.map(function(s) {
+            var isUp = s.status === 'operational';
+            var tagStyle = isUp ? '' : ' style="background:rgba(148,163,184,0.16); color:var(--text-muted);"';
+            var tagLabel = isUp ? 'Operational' : 'Needs Credentials';
+            var pingVal = (typeof s.latency === 'number' ? s.latency : (elapsed + 220)) + ' ms';
+            var atmosBadge = s.atmosSelectionSupported ? ' &middot; Dolby Atmos' : '';
+            return '<div class="node-item-box">' +
+              '<div class="node-item-header">' +
+                '<span class="node-name">' + escapeHtml(s.name) + '</span>' +
+                '<span class="node-status-tag"' + tagStyle + '>' + tagLabel + '</span>' +
+              '</div>' +
+              '<div style="font-size:12px; color:var(--text-muted); font-family:\'JetBrains Mono\',monospace;">Route: ' + escapeHtml(s.route) + ' &middot; ' + escapeHtml(s.quality) + atmosBadge + '</div>' +
+              (includePing ? '<div style="font-size:12px; color:#34d399; font-weight:700;">Ping: ' + escapeHtml(pingVal) + '</div>' : '') +
+            '</div>';
+          }).join('');
+        };
+        var dashList = document.getElementById('dashboard-node-list');
+        if (dashList) dashList.innerHTML = renderSourceCards(false);
+        var nodeGrid = document.getElementById('node-list-grid');
+        if (nodeGrid) nodeGrid.innerHTML = renderSourceCards(true);
+      }
+
       var pMono = document.getElementById('ping-monochrome');
       var pArcod = document.getElementById('ping-arcod');
       if (pMono) pMono.innerText = (elapsed + 210) + ' ms';

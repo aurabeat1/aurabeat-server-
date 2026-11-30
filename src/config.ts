@@ -15,6 +15,21 @@ export interface Config {
   deezerBaseUrl?: string;
   eljohnzcBaseUrl?: string;
   instableBaseUrl?: string;
+  qobuzDirectBaseUrl: string;
+  qobuzAppId: string;
+  qobuzAppSecret?: string;
+  qobuzUserAuthToken?: string;
+  qobuzUserId?: string;
+  qobuzEmail?: string;
+  qobuzPassword?: string;
+  qobuzPasswordMd5?: string;
+  tidalApiBaseUrl: string;
+  tidalAuthBaseUrl: string;
+  tidalAccessToken?: string;
+  tidalRefreshToken?: string;
+  tidalCountryCode: string;
+  tidalClientId: string;
+  tidalClientSecret?: string;
   adminPassword: string;
   supabaseUrl: string;
   supabaseKey: string;
@@ -83,6 +98,25 @@ export function loadConfig(): Config {
     deezerBaseUrl: process.env.DEEZER_BASE_URL ?? 'https://dzr.tabs-vs-spaces.wtf',
     eljohnzcBaseUrl: process.env.ELJOHNZC_BASE_URL ?? 'https://eljohnzc-addon.de.deplexo.com/59efe06a96',
     instableBaseUrl: process.env.INSTABLE_BASE_URL ?? 'https://arcod.xyz',
+    qobuzDirectBaseUrl: envTrimmed('QOBUZ_API_DIRECT_BASE_URL') ?? 'https://www.qobuz.com/api.json/0.2',
+    qobuzAppId: envTrimmed('QOBUZ_APP_ID') ?? '312369995',
+    qobuzAppSecret: envTrimmed('QOBUZ_APP_SECRET'),
+    qobuzUserAuthToken: envTrimmed('QOBUZ_USER_AUTH_TOKEN'),
+    qobuzUserId: envTrimmed('QOBUZ_USER_ID'),
+    qobuzEmail: envTrimmed('QOBUZ_EMAIL'),
+    qobuzPassword: envTrimmed('QOBUZ_PASSWORD'),
+    qobuzPasswordMd5: envTrimmed('QOBUZ_PASSWORD_MD5'),
+    tidalApiBaseUrl: envTrimmed('TIDAL_API_BASE_URL') ?? 'https://api.tidal.com/v1',
+    tidalAuthBaseUrl: envTrimmed('TIDAL_AUTH_BASE_URL') ?? 'https://auth.tidal.com/v1/oauth2',
+    tidalAccessToken: envTrimmed('TIDAL_ACCESS_TOKEN'),
+    tidalRefreshToken: envTrimmed('TIDAL_REFRESH_TOKEN'),
+    tidalCountryCode: (envTrimmed('TIDAL_COUNTRY_CODE') ?? 'US').toUpperCase(),
+    tidalClientId: envTrimmed('TIDAL_CLIENT_ID') ?? '4N3n6Q1x95LL5K7p',
+    tidalClientSecret:
+      envTrimmed('TIDAL_CLIENT_SECRET') ??
+      envTrimmed('TIDAL_ATMOS_CLIENT_SECRET') ??
+      envTrimmed('TIDAL_FIRE_TV_CLIENT_SECRET') ??
+      envTrimmed('TIDAL_LEGACY_CLIENT_SECRET'),
     adminPassword: process.env.ADMIN_PASSWORD ?? 'ReZen#QuantumFLAC-2026!Vault',
     supabaseUrl: process.env.SUPABASE_URL ?? 'https://dtqqvjcpsyolfvudtonv.supabase.co',
     supabaseKey: process.env.SUPABASE_KEY ?? 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImR0cXF2amNwc3lvbGZ2dWR0b252Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzI5NjE1MjMsImV4cCI6MjA4ODUzNzUyM30.MHb8G9ESsEyifBGbQv4jH5mpOS5bkm3c6nkzvmXvk9s',

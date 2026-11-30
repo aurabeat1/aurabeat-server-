@@ -19,6 +19,7 @@ import {
 import { createProvider, createSourceProvider, type IsolatedSource } from './providers/index.js';
 import { RacingProvider } from './providers/racing.js';
 import { RemoteAddonProvider } from './providers/remote-addon.js';
+import { tidalDashManifestCache } from './providers/tidal.js';
 import {
   generateAdminToken,
   verifyAdminToken,
@@ -101,7 +102,8 @@ function isPublicAddonCorsPath(urlPath: string): boolean {
     pathOnly === '/manifest.json' ||
     pathOnly === '/search' ||
     pathOnly.startsWith('/stream/') ||
-    /^\/(?:[a-f]|u\/[^/]+)\/(?:manifest\.json|search|stream\/.*)$/.test(pathOnly)
+    pathOnly.startsWith('/dash/') ||
+    /^\/(?:[a-h]|u\/[^/]+)\/(?:manifest\.json|search|stream\/.*)$/.test(pathOnly)
   );
 }
 
@@ -142,6 +144,8 @@ const manifests = {
   deezer: { id: 'com.bitchord.qobuz.deezer', name: 'Deezer Fallback', version: '1.0.0' },
   eljohnzc: { id: 'com.bitchord.qobuz.eljohnzc', name: 'Lossless Alternate', version: '1.0.0' },
   instable: { id: 'com.bitchord.qobuz.instable', name: 'Arcod Lossless', version: '1.0.0' },
+  qobuz: { id: 'com.bitchord.qobuz.direct', name: 'Qobuz Direct', version: '1.0.0' },
+  tidal: { id: 'com.bitchord.qobuz.tidal', name: 'Tidal Direct', version: '1.0.0' },
 } as const;
 
 let totalStreamsServed = 248190;
@@ -160,9 +164,17 @@ app.get('/api/telemetry', async () => {
   const rawSources = 'getSources' in (racingEngine as any) ? (racingEngine as RacingProvider).getSources() : [];
   const sources = rawSources.map(s => ({
     name: s.name,
-    route: s.id === 'monochrome' ? '/c' : s.id === 'instable' ? '/f' : `/ext/${s.id}`,
+    route:
+      s.id === 'monochrome' ? '/c' :
+      s.id === 'instable' ? '/f' :
+      s.id === 'qobuz' ? '/g' :
+      s.id === 'tidal' ? '/h' :
+      `/ext/${s.id}`,
     status: s.enabled !== false ? 'operational' : 'disabled',
-    quality: s.id === 'monochrome' ? '24-bit / 192 kHz FLAC' : 'FLAC Lossless',
+    quality:
+      s.id === 'monochrome' || s.id === 'qobuz' ? '24-bit / 192 kHz FLAC' :
+      s.id === 'tidal' ? '24-bit / 192 kHz FLAC & Dolby Atmos' :
+      'FLAC Lossless',
     atmosSelectionSupported: Boolean(s.atmosSelectionSupported),
     forwardsAtmosQuery: Boolean(s.forwardsAtmosQuery),
     latency: s.lastLatencyMs ?? (s.id === 'monochrome' ? 310 : 380),
@@ -1159,6 +1171,23 @@ registerAddon('/c', createSourceProvider(config, 'monochrome'), manifests.monoch
 registerAddon('/d', createSourceProvider(config, 'deezer'), manifests.deezer, 'deezer');
 registerAddon('/e', createSourceProvider(config, 'eljohnzc'), manifests.eljohnzc, 'eljohnzc');
 registerAddon('/f', createSourceProvider(config, 'instable'), manifests.instable, 'instable');
+registerAddon('/g', createSourceProvider(config, 'qobuz'), manifests.qobuz, 'qobuz');
+registerAddon('/h', createSourceProvider(config, 'tidal'), manifests.tidal, 'tidal');
+
+app.get<{ Params: { manifestId: string } }>('/dash/:manifestId.mpd', async (request, reply) => {
+  const { manifestId } = request.params;
+  if (!/^[a-f0-9]{16,64}$/i.test(manifestId)) {
+    throw notFound('manifest not found');
+  }
+  const mpdXml = tidalDashManifestCache.get(manifestId);
+  if (!mpdXml) {
+    throw notFound('manifest expired or not found');
+  }
+  return reply
+    .header('Cache-Control', 'public, max-age=300')
+    .type('application/dash+xml; charset=utf-8')
+    .send(mpdXml);
+});
 
 function providerForwardsAtmosQuery(provider: QobuzProvider, sourceKey: string, upstreamId?: string): boolean {
   if ('getSourceByTrackId' in (provider as any) && upstreamId) {
@@ -1168,7 +1197,7 @@ function providerForwardsAtmosQuery(provider: QobuzProvider, sourceKey: string, 
   if ('getSources' in (provider as any)) {
     return (provider as RacingProvider).getSources().some(s => s.enabled !== false && (s.atmosSelectionSupported || s.forwardsAtmosQuery));
   }
-  if (sourceKey === 'deezer' || sourceKey === 'eljohnzc') return true;
+  if (sourceKey === 'deezer' || sourceKey === 'eljohnzc' || sourceKey === 'tidal') return true;
   if (sourceKey === 'multi') return config.provider === 'http';
   return false;
 }

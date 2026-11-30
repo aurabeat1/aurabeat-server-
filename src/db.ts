@@ -65,6 +65,8 @@ export class AddonDatabase {
   private localProviders: Map<string, any> = new Map([
     ['instable', { id: 'instable', name: 'Arcod Lossless Source', type: 'built-in', base_url: 'https://arcod.xyz', is_enabled: true, health_status: 'operational', created_at: new Date().toISOString() }],
     ['monochrome', { id: 'monochrome', name: 'Monochrome Lossless Core', type: 'built-in', base_url: 'https://tracks.monochrome.st', is_enabled: true, health_status: 'operational', created_at: new Date().toISOString() }],
+    ['qobuz', { id: 'qobuz', name: 'Qobuz Direct API', type: 'built-in', base_url: 'https://www.qobuz.com/api.json/0.2', is_enabled: false, health_status: 'operational', created_at: new Date().toISOString() }],
+    ['tidal', { id: 'tidal', name: 'Tidal Direct API', type: 'built-in', base_url: 'https://api.tidal.com/v1', is_enabled: false, health_status: 'operational', created_at: new Date().toISOString() }],
   ]);
 
   constructor(private readonly config: Config) {

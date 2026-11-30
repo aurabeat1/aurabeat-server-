@@ -8,15 +8,21 @@ import { RacingProvider, createRacingProvider } from './racing.js';
 import { MonochromeProvider } from './monochrome.js';
 import { RemoteAddonProvider } from './remote-addon.js';
 import { InstableProvider } from './instable.js';
+import { QobuzDirectProvider } from './qobuz-direct.js';
+import { TidalProvider } from './tidal.js';
 
-export type IsolatedSource = 'qobuzdl' | 'lastbabe' | 'monochrome' | 'deezer' | 'eljohnzc' | 'instable';
+export type IsolatedSource = 'qobuzdl' | 'lastbabe' | 'monochrome' | 'deezer' | 'eljohnzc' | 'instable' | 'qobuz' | 'tidal';
 
 export function createProvider(config: Config): RacingProvider | QobuzProvider {
   if (config.provider === 'qobuzdl') return new QobuzDlProvider(config);
   if (config.provider === 'multi') {
+    const qobuzDirect = new QobuzDirectProvider(config);
+    const tidal = new TidalProvider(config);
     return new RacingProvider([
       { id: 'instable', name: 'Arcod Lossless Source', type: 'built-in', baseUrl: config.instableBaseUrl ?? 'https://arcod.xyz', provider: new InstableProvider(config), enabled: true, atmosSelectionSupported: false },
       { id: 'monochrome', name: 'Monochrome Lossless Core', type: 'built-in', baseUrl: config.monochromeBaseUrl ?? 'https://tracks.monochrome.st', provider: new MonochromeProvider(config), enabled: true, atmosSelectionSupported: false },
+      { id: 'qobuz', name: 'Qobuz Direct API', type: 'built-in', baseUrl: config.qobuzDirectBaseUrl, provider: qobuzDirect, enabled: qobuzDirect.isConfigured, atmosSelectionSupported: false },
+      { id: 'tidal', name: 'Tidal Direct API', type: 'built-in', baseUrl: config.tidalApiBaseUrl, provider: tidal, enabled: tidal.isConfigured, atmosSelectionSupported: true, forwardsAtmosQuery: true },
     ]);
   }
   if (config.provider === 'http') return new HttpQobuzProvider(config);
@@ -29,5 +35,7 @@ export function createSourceProvider(config: Config, source: IsolatedSource): Qo
   if (source === 'deezer') return new RemoteAddonProvider(config);
   if (source === 'eljohnzc') return new RemoteAddonProvider(config, config.eljohnzcBaseUrl);
   if (source === 'instable') return new InstableProvider(config);
+  if (source === 'qobuz') return new QobuzDirectProvider(config);
+  if (source === 'tidal') return new TidalProvider(config);
   return new LastBabeProvider(config);
 }
