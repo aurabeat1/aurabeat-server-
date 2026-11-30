@@ -939,4 +939,101 @@ export class AuraBeatAuthStore {
     }
     await this.trySupabase(c => c.from('aurabeat_users').delete().eq('id', userId));
   }
+
+  async adminGetUserStats(): Promise<{
+    totalUsers: number;
+    activeUsers: number;
+    suspendedUsers: number;
+    newUsersToday: number;
+    recentRegistrations: PublicUserProfile[];
+    dailyGrowth: Array<{ date: string; count: number }>;
+  }> {
+    const remote = await this.trySupabase<Omit<AuraBeatUserRecord, 'password_hash'>[]>(c =>
+      c.from('aurabeat_users').select('id, full_name, email, email_verified, account_status, failed_login_attempts, locked_until, created_at, updated_at, last_login_at').neq('account_status', 'deleted').order('created_at', { ascending: false }).limit(500)
+    );
+    const merged = new Map<string, AuraBeatUserRecord>(this.usersById);
+    if (Array.isArray(remote)) {
+      for (const row of remote) {
+        if (row.account_status !== 'deleted') merged.set(row.id, { ...row, password_hash: null });
+      }
+    }
+    const all = [...merged.values()].filter(u => u.account_status !== 'deleted');
+    const todayPrefix = new Date().toISOString().slice(0, 10);
+    const growthMap = new Map<string, number>();
+    for (let i = 6; i >= 0; i -= 1) {
+      const d = new Date(Date.now() - i * 86_400_000).toISOString().slice(0, 10);
+      growthMap.set(d, 0);
+    }
+    let activeUsers = 0;
+    let suspendedUsers = 0;
+    let newUsersToday = 0;
+    for (const u of all) {
+      if (u.account_status === 'active') activeUsers += 1;
+      if (u.account_status === 'suspended') suspendedUsers += 1;
+      const day = (u.created_at ?? '').slice(0, 10);
+      if (day === todayPrefix) newUsersToday += 1;
+      if (growthMap.has(day)) growthMap.set(day, (growthMap.get(day) ?? 0) + 1);
+    }
+    const sorted = [...all].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+    return {
+      totalUsers: all.length,
+      activeUsers,
+      suspendedUsers,
+      newUsersToday,
+      recentRegistrations: sorted.slice(0, 8).map(toPublicUser),
+      dailyGrowth: [...growthMap.entries()].map(([date, count]) => ({ date, count })),
+    };
+  }
+
+  async adminListUsers(opts: {
+    search?: string;
+    status?: string;
+    dateFrom?: string;
+    limit?: number;
+    offset?: number;
+  }): Promise<{ users: PublicUserProfile[]; total: number }> {
+    const limit = Math.min(Math.max(opts.limit ?? 25, 1), 100);
+    const offset = Math.max(opts.offset ?? 0, 0);
+    const search = (opts.search ?? '').trim().toLowerCase();
+    const status = (opts.status ?? 'all').trim().toLowerCase();
+    const dateFrom = (opts.dateFrom ?? '').trim();
+
+    const remote = await this.trySupabase<Omit<AuraBeatUserRecord, 'password_hash'>[]>(c =>
+      c.from('aurabeat_users').select('id, full_name, email, email_verified, account_status, failed_login_attempts, locked_until, created_at, updated_at, last_login_at').neq('account_status', 'deleted').order('created_at', { ascending: false }).limit(500)
+    );
+    const merged = new Map<string, AuraBeatUserRecord>(this.usersById);
+    if (Array.isArray(remote)) {
+      for (const row of remote) {
+        if (row.account_status !== 'deleted') merged.set(row.id, { ...row, password_hash: null });
+      }
+    }
+
+    let list = [...merged.values()].filter(u => u.account_status !== 'deleted');
+    if (search) {
+      list = list.filter(u => u.email.toLowerCase().includes(search) || u.full_name.toLowerCase().includes(search));
+    }
+    if (status && status !== 'all') {
+      list = list.filter(u => u.account_status === status);
+    }
+    if (dateFrom) {
+      list = list.filter(u => (u.created_at ?? '').slice(0, 10) >= dateFrom);
+    }
+    list.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+    return {
+      users: list.slice(offset, offset + limit).map(toPublicUser),
+      total: list.length,
+    };
+  }
+
+  async adminSetUserStatus(userId: string, status: 'active' | 'suspended'): Promise<PublicUserProfile | null> {
+    const user = await this.findUserById(userId);
+    if (!user) return null;
+    user.account_status = status;
+    user.updated_at = new Date().toISOString();
+    if (status === 'suspended') {
+      await this.revokeAllUserSessions(userId);
+    }
+    await this.persistUser(user);
+    return toPublicUser(user);
+  }
 }

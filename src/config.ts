@@ -30,6 +30,7 @@ export interface Config {
   tidalCountryCode: string;
   tidalClientId: string;
   tidalClientSecret?: string;
+  adminUsername: string;
   adminPassword: string;
   supabaseUrl: string;
   supabaseKey: string;
@@ -117,6 +118,7 @@ export function loadConfig(): Config {
       envTrimmed('TIDAL_ATMOS_CLIENT_SECRET') ??
       envTrimmed('TIDAL_FIRE_TV_CLIENT_SECRET') ??
       envTrimmed('TIDAL_LEGACY_CLIENT_SECRET'),
+    adminUsername: envTrimmed('ADMIN_USERNAME') ?? 'superadmin',
     adminPassword: process.env.ADMIN_PASSWORD ?? 'ReZen#QuantumFLAC-2026!Vault',
     supabaseUrl: process.env.SUPABASE_URL ?? 'https://dtqqvjcpsyolfvudtonv.supabase.co',
     supabaseKey: process.env.SUPABASE_KEY ?? 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImR0cXF2amNwc3lvbGZ2dWR0b252Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzI5NjE1MjMsImV4cCI6MjA4ODUzNzUyM30.MHb8G9ESsEyifBGbQv4jH5mpOS5bkm3c6nkzvmXvk9s',

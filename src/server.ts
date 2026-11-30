@@ -1,5 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import os from 'node:os';
 import { randomBytes } from 'node:crypto';
 import Fastify from 'fastify';
 import fastifyCookie from '@fastify/cookie';
@@ -48,6 +49,7 @@ import { AuthRateLimiter } from './auth-security.js';
 import { AuraBeatAuthStore, AuthStoreError, toPublicUser, type AuthProviderName } from './auth-store.js';
 import { AddonDatabase } from './db.js';
 import { PlayLedger } from './plays.js';
+import { SuperAdminStore, hasAdminPermission, type AdminRole, type PublicAdminAccount } from './super-admin-store.js';
 import type { QobuzProvider, Quality, PublicTrack } from './types.js';
 
 const config = loadConfig();
@@ -57,6 +59,7 @@ const app = Fastify({
 });
 const db = new AddonDatabase(config);
 const playLedger = new PlayLedger();
+const superAdminStore = new SuperAdminStore(config);
 const authStore = new AuraBeatAuthStore(config);
 const authLimiter = new AuthRateLimiter();
 const racingEngine = createProvider(config);
@@ -1030,52 +1033,382 @@ app.get<{ Params: { slug: string } }>('/api/user/quota/:slug', async (request, r
   return reply.send({ ok: true, quota });
 });
 
-// --- Master Admin Console Routes ---
+// --- Public App Config & Feedback Routes ---
+
+app.get('/api/app-config', async () => {
+  const active = superAdminStore.getActiveConfig();
+  return { ok: true, version: active.version, config: active.config, updatedAt: active.createdAt };
+});
+
+app.post<{ Body?: { email?: string; category?: 'bug' | 'feature' | 'complaint' | 'feedback'; subject?: string; message?: string } }>(
+  '/api/feedback',
+  async (request, reply) => {
+    const email = request.body?.email?.trim() || 'anonymous@aurabeat.app';
+    const subject = request.body?.subject?.trim();
+    const message = request.body?.message?.trim();
+    if (!subject || !message) throw badRequest('subject and message are required');
+    const ticket = superAdminStore.createFeedback({
+      userEmail: email,
+      category: request.body?.category ?? 'feedback',
+      subject,
+      message,
+    });
+    return reply.code(201).send({ ok: true, ticket: { id: ticket.id, status: ticket.status, createdAt: ticket.createdAt } });
+  },
+);
+
+// --- Master Super Admin Console Routes ---
 
 app.get('/admin', async (_request, reply) => reply.type('text/html; charset=utf-8').send(renderAdminHtml()));
 
-app.post<{ Body?: { password?: string } }>('/api/admin/login', async (request, reply) => {
-  const password = request.body?.password;
-  if (!verifyAdminPassword(password, config)) {
-    return reply.code(401).send({ ok: false, error: 'Invalid master administrative key' });
+app.post<{ Body?: { username?: string; password?: string } }>('/api/admin/login', async (request, reply) => {
+  const ip = getClientIp(request);
+  const rl = authLimiter.check(`admin_login:${ip}`, 10, 5 * 60 * 1000);
+  if (!rl.allowed) {
+    return reply.code(429).send({ ok: false, error: 'Too many admin login attempts. Please wait and try again.' });
   }
-  const token = generateAdminToken(config);
-  reply.setCookie('__rz_admin_session', token, {
+  const auth = await superAdminStore.authenticateAdmin({
+    username: request.body?.username,
+    password: request.body?.password,
+    ipAddress: ip,
+    userAgent: request.headers['user-agent'],
+  });
+  if (!auth) {
+    return reply.code(401).send({ ok: false, error: 'Invalid administrator credentials' });
+  }
+  reply.setCookie('__rz_admin_session', auth.token, {
     path: '/',
     httpOnly: true,
     sameSite: 'lax',
-    secure: process.env.NODE_ENV === 'production',
-    maxAge: 7 * 24 * 60 * 60, // 7 days
+    secure: isSecureRequest(request),
+    maxAge: 7 * 24 * 60 * 60,
   });
-  return reply.send({ ok: true, token });
+  return reply.send({ ok: true, token: auth.token, admin: auth.admin });
 });
 
-app.post('/api/admin/logout', async (_request, reply) => {
+app.post('/api/admin/logout', async (request, reply) => {
+  const token = request.cookies['__rz_admin_session'] || (request.headers.authorization?.startsWith('Bearer ') ? request.headers.authorization.slice(7).trim() : undefined);
+  const verified = superAdminStore.verifyAdminSessionToken(token);
+  if (verified) {
+    await superAdminStore.logoutAdmin(verified.sessionId, verified.admin, getClientIp(request));
+  }
   reply.clearCookie('__rz_admin_session', { path: '/' });
   return reply.send({ ok: true });
 });
 
-function requireAdminAuth(request: any, reply: any): boolean {
+app.post('/api/admin/logout-all', async (request, reply) => {
+  const auth = requireAdminAuth(request, reply, 'SUPPORT');
+  if (!auth) return;
+  const revoked = await superAdminStore.logoutAllAdminSessions(auth.admin.id, auth.admin, getClientIp(request));
+  reply.clearCookie('__rz_admin_session', { path: '/' });
+  return reply.send({ ok: true, revoked });
+});
+
+function requireAdminAuth(
+  request: any,
+  reply: any,
+  requiredRole: AdminRole = 'SUPPORT',
+): { admin: PublicAdminAccount; sessionId: string } | null {
   const token = request.cookies['__rz_admin_session'] || (request.headers.authorization?.startsWith('Bearer ') ? request.headers.authorization.slice(7).trim() : undefined);
-  if (!verifyAdminToken(token, config)) {
+  const verified = superAdminStore.verifyAdminSessionToken(token);
+  if (!verified) {
     reply.code(401).send({ ok: false, error: 'Unauthorized: Admin authentication required' });
-    return false;
+    return null;
   }
-  return true;
+  if (!hasAdminPermission(verified.admin.role, requiredRole)) {
+    reply.code(403).send({ ok: false, error: `Forbidden: ${requiredRole} role required` });
+    return null;
+  }
+  return verified;
 }
 
+app.get('/api/admin/me', async (request, reply) => {
+  const auth = requireAdminAuth(request, reply, 'SUPPORT');
+  if (!auth) return;
+  return reply.send({ ok: true, admin: auth.admin });
+});
+
+app.get('/api/admin/admins', async (request, reply) => {
+  const auth = requireAdminAuth(request, reply, 'SUPER_ADMIN');
+  if (!auth) return;
+  return reply.send({ ok: true, admins: superAdminStore.listAdmins() });
+});
+
+app.post<{ Body?: { username?: string; email?: string; password?: string; role?: AdminRole } }>(
+  '/api/admin/admins',
+  async (request, reply) => {
+    const auth = requireAdminAuth(request, reply, 'SUPER_ADMIN');
+    if (!auth) return;
+    try {
+      const created = await superAdminStore.createAdmin(auth.admin, request.body ?? {}, getClientIp(request));
+      return reply.code(201).send({ ok: true, admin: created });
+    } catch (err: any) {
+      return reply.code(400).send({ ok: false, error: err?.message || 'Could not create admin' });
+    }
+  },
+);
+
+app.get<{ Querystring: { limit?: string; offset?: string; action?: string } }>(
+  '/api/admin/audit-logs',
+  async (request, reply) => {
+    const auth = requireAdminAuth(request, reply, 'ADMIN');
+    if (!auth) return;
+    const limit = request.query.limit ? parseInt(request.query.limit, 10) : 40;
+    const offset = request.query.offset ? parseInt(request.query.offset, 10) : 0;
+    return reply.send({ ok: true, ...superAdminStore.listAuditLogs({ limit, offset, action: request.query.action }) });
+  },
+);
+
+// Module 1: Dashboard Overview & Real Analytics
 app.get('/api/admin/overview', async (request, reply) => {
-  if (!requireAdminAuth(request, reply)) return;
+  const auth = requireAdminAuth(request, reply, 'SUPPORT');
+  if (!auth) return;
   const { total } = await db.getAllUserAddons({ limit: 1 });
+  const userStats = await authStore.adminGetUserStats();
+  const plays = playLedger.snapshot(10);
+  superAdminStore.syncCatalogFromPlays(plays.topTracks);
+  const catalogStats = superAdminStore.listCatalog({ limit: 1 }).stats;
   const sources = 'getSources' in (racingEngine as any) ? (racingEngine as RacingProvider).getSources() : [];
   const activeProviders = sources.filter(s => s.enabled !== false).length;
-  return reply.send({ ok: true, totalAddons: total, activeProviders, providersCount: sources.length });
+  const artistSet = new Set(plays.topTracks.map(t => t.artist).filter(Boolean));
+  const albumSet = new Set(plays.topTracks.map(t => t.album).filter(Boolean));
+  return reply.send({
+    ok: true,
+    totalAddons: total,
+    activeProviders,
+    providersCount: sources.length,
+    users: userStats,
+    plays: {
+      totalPlays: plays.totalPlays,
+      totalStreamsServed,
+      totalSearchesServed,
+      uniqueTracks: plays.uniqueTracks,
+      estimatedListeningHours: Number(((plays.totalPlays * 3.5) / 60).toFixed(1)),
+      qualityMix: plays.qualityMix,
+      topTracks: plays.topTracks.slice(0, 5),
+      recent: plays.recent.slice(0, 6),
+    },
+    catalog: {
+      totalSongs: catalogStats.total,
+      totalAlbums: albumSet.size,
+      totalArtists: artistSet.size,
+      totalPlaylists: total,
+    },
+    system: {
+      serverStatus: 'operational',
+      databaseStatus: db.isConfigured ? 'connected' : 'in-memory',
+      uptimeSeconds: Math.floor(process.uptime()),
+      memoryUsedMb: Math.round(process.memoryUsage().rss / 1024 / 1024),
+    },
+    recentAuditLogs: superAdminStore.listAuditLogs({ limit: 8 }).logs,
+    recentErrors: superAdminStore.listServerErrors(8),
+  });
 });
+
+// Module 2: User Management
+app.get<{ Querystring: { search?: string; status?: string; dateFrom?: string; limit?: string; offset?: string } }>(
+  '/api/admin/users',
+  async (request, reply) => {
+    const auth = requireAdminAuth(request, reply, 'SUPPORT');
+    if (!auth) return;
+    const limit = request.query.limit ? parseInt(request.query.limit, 10) : 25;
+    const offset = request.query.offset ? parseInt(request.query.offset, 10) : 0;
+    const result = await authStore.adminListUsers({
+      search: request.query.search,
+      status: request.query.status,
+      dateFrom: request.query.dateFrom,
+      limit,
+      offset,
+    });
+    const users = await Promise.all(result.users.map(async u => {
+      const sessions = await authStore.listUserSessions(u.id);
+      const addon = await db.getAddonByEmail(u.email);
+      const quota = addon ? await db.getQuotaStatus(addon.addon_slug) : null;
+      return {
+        ...u,
+        role: superAdminStore.getUserRole(u.id),
+        blocked: superAdminStore.isUserBlocked(u.id),
+        activeSessions: sessions.length,
+        addonSlug: addon?.addon_slug ?? null,
+        streamsToday: quota?.streamCount ?? 0,
+      };
+    }));
+    return reply.send({ ok: true, users, total: result.total });
+  },
+);
+
+app.post<{ Params: { id: string }; Body?: { action?: 'suspend' | 'reactivate' | 'block' | 'unblock' } }>(
+  '/api/admin/users/:id/status',
+  async (request, reply) => {
+    const auth = requireAdminAuth(request, reply, 'ADMIN');
+    if (!auth) return;
+    const { id } = request.params;
+    const action = request.body?.action;
+    if (!action) throw badRequest('action is required');
+    if (action === 'block' || action === 'unblock') {
+      superAdminStore.setUserBlocked(id, action === 'block');
+      if (action === 'block') await authStore.revokeAllUserSessions(id);
+      await superAdminStore.recordAudit({ admin: auth.admin, action: `user_${action}`, targetType: 'user', targetId: id, ipAddress: getClientIp(request) });
+      return reply.send({ ok: true, id, blocked: action === 'block' });
+    }
+    const updated = await authStore.adminSetUserStatus(id, action === 'suspend' ? 'suspended' : 'active');
+    if (!updated) throw notFound('user not found');
+    await superAdminStore.recordAudit({ admin: auth.admin, action: `user_${action}`, targetType: 'user', targetId: id, ipAddress: getClientIp(request) });
+    return reply.send({ ok: true, user: updated });
+  },
+);
+
+app.post<{ Params: { id: string }; Body?: { role?: 'USER' | AdminRole } }>(
+  '/api/admin/users/:id/role',
+  async (request, reply) => {
+    const auth = requireAdminAuth(request, reply, 'SUPER_ADMIN');
+    if (!auth) return;
+    const role = request.body?.role ?? 'USER';
+    if (!['USER', 'SUPER_ADMIN', 'ADMIN', 'EDITOR', 'SUPPORT'].includes(role)) {
+      throw badRequest('invalid role');
+    }
+    superAdminStore.setUserRole(request.params.id, role);
+    await superAdminStore.recordAudit({ admin: auth.admin, action: 'user_role_assigned', targetType: 'user', targetId: request.params.id, detail: `role=${role}`, ipAddress: getClientIp(request) });
+    return reply.send({ ok: true, id: request.params.id, role });
+  },
+);
+
+app.post<{ Params: { id: string } }>(
+  '/api/admin/users/:id/revoke-sessions',
+  async (request, reply) => {
+    const auth = requireAdminAuth(request, reply, 'ADMIN');
+    if (!auth) return;
+    await authStore.revokeAllUserSessions(request.params.id);
+    await superAdminStore.recordAudit({ admin: auth.admin, action: 'user_sessions_revoked', targetType: 'user', targetId: request.params.id, ipAddress: getClientIp(request) });
+    return reply.send({ ok: true });
+  },
+);
+
+// Module 3: Music Analytics & CSV Export
+app.get<{ Querystring: { tier?: string; q?: string } }>('/api/admin/analytics', async (request, reply) => {
+  const auth = requireAdminAuth(request, reply, 'SUPPORT');
+  if (!auth) return;
+  const snap = playLedger.snapshot(50, request.query.tier, request.query.q);
+  const byArtist = new Map<string, number>();
+  const byAlbum = new Map<string, number>();
+  for (const t of snap.topTracks) {
+    if (t.artist) byArtist.set(t.artist, (byArtist.get(t.artist) ?? 0) + t.plays);
+    if (t.album) byAlbum.set(t.album, (byAlbum.get(t.album) ?? 0) + t.plays);
+  }
+  const topArtists = [...byArtist.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10).map(([name, plays]) => ({ name, plays }));
+  const topAlbums = [...byAlbum.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10).map(([name, plays]) => ({ name, plays }));
+  const insp = audioInspector.getStats();
+  return reply.send({
+    ok: true,
+    ...snap,
+    topArtists,
+    topAlbums,
+    playbackStats: {
+      totalStreamsServed,
+      totalSearchesServed,
+      inspectedStreams: insp.inspectionsCompleted,
+      verifiedAtmosStreams: insp.verifiedAtmosCount,
+      failedErrors: superAdminStore.listServerErrors(50).filter(e => e.route.includes('/stream')).length,
+    },
+  });
+});
+
+app.get('/api/admin/analytics/export.csv', async (request, reply) => {
+  const auth = requireAdminAuth(request, reply, 'SUPPORT');
+  if (!auth) return;
+  const snap = playLedger.snapshot(100);
+  const rows = [['Rank', 'Title', 'Artist', 'Album', 'Plays', 'Listeners'].join(',')];
+  snap.topTracks.forEach((t, i) => {
+    const csvEsc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    rows.push([i + 1, csvEsc(t.title), csvEsc(t.artist), csvEsc(t.album), t.plays, t.listeners].join(','));
+  });
+  return reply
+    .header('Content-Type', 'text/csv; charset=utf-8')
+    .header('Content-Disposition', 'attachment; filename="aurabeat-analytics.csv"')
+    .send(rows.join('\n'));
+});
+
+// Module 4: Server Management & Diagnostics
+app.get('/api/admin/server', async (request, reply) => {
+  const auth = requireAdminAuth(request, reply, 'ADMIN');
+  if (!auth) return;
+  const mem = process.memoryUsage();
+  const cpus = os.cpus();
+  const load = os.loadavg();
+  return reply.send({
+    ok: true,
+    status: 'operational',
+    uptimeSeconds: Math.floor(process.uptime()),
+    cpu: { cores: cpus.length, model: cpus[0]?.model ?? 'unknown', loadAvg1m: Number((load[0] ?? 0).toFixed(2)) },
+    memory: {
+      rssMb: Math.round(mem.rss / 1024 / 1024),
+      heapUsedMb: Math.round(mem.heapUsed / 1024 / 1024),
+      heapTotalMb: Math.round(mem.heapTotal / 1024 / 1024),
+      systemTotalMb: Math.round(os.totalmem() / 1024 / 1024),
+      systemFreeMb: Math.round(os.freemem() / 1024 / 1024),
+    },
+    database: { configured: db.isConfigured, status: db.isConfigured ? 'connected' : 'in-memory' },
+    inspector: audioInspector.getStats(),
+    errors: superAdminStore.listServerErrors(30),
+    runtime: { nodeVersion: process.version, platform: process.platform, arch: process.arch },
+  });
+});
+
+app.post('/api/admin/server/health-check', async (request, reply) => {
+  const auth = requireAdminAuth(request, reply, 'ADMIN');
+  if (!auth) return;
+  const t0 = Date.now();
+  const sources = 'getSources' in (racingEngine as any) ? (racingEngine as RacingProvider).getSources() : [];
+  const providerCount = sources.filter(s => s.enabled !== false).length;
+  await superAdminStore.recordAudit({ admin: auth.admin, action: 'server_health_check', targetType: 'server', detail: `${providerCount} active providers`, ipAddress: getClientIp(request) });
+  return reply.send({ ok: true, latencyMs: Date.now() - t0, activeProviders: providerCount, database: db.isConfigured ? 'connected' : 'in-memory' });
+});
+
+// Module 5: Music Management
+app.get<{ Querystring: { search?: string; filter?: string; limit?: string; offset?: string } }>(
+  '/api/admin/music',
+  async (request, reply) => {
+    const auth = requireAdminAuth(request, reply, 'EDITOR');
+    if (!auth) return;
+    superAdminStore.syncCatalogFromPlays(playLedger.snapshot(100).topTracks);
+    const limit = request.query.limit ? parseInt(request.query.limit, 10) : 25;
+    const offset = request.query.offset ? parseInt(request.query.offset, 10) : 0;
+    return reply.send({
+      ok: true,
+      ...superAdminStore.listCatalog({ search: request.query.search, filter: request.query.filter, limit, offset }),
+    });
+  },
+);
+
+app.patch<{ Params: { id: string }; Body?: { title?: string; artist?: string; album?: string; genre?: string; artworkUrl?: string } }>(
+  '/api/admin/music/:id',
+  async (request, reply) => {
+    const auth = requireAdminAuth(request, reply, 'EDITOR');
+    if (!auth) return;
+    const updated = superAdminStore.updateCatalogTrack(request.params.id, request.body ?? {});
+    if (!updated) throw notFound('track not found in catalog');
+    await superAdminStore.recordAudit({ admin: auth.admin, action: 'music_metadata_updated', targetType: 'track', targetId: request.params.id, ipAddress: getClientIp(request) });
+    return reply.send({ ok: true, track: updated });
+  },
+);
+
+app.delete<{ Params: { id: string } }>(
+  '/api/admin/music/:id',
+  async (request, reply) => {
+    const auth = requireAdminAuth(request, reply, 'ADMIN');
+    if (!auth) return;
+    const deleted = superAdminStore.deleteCatalogTrack(request.params.id);
+    if (!deleted) throw notFound('track not found in catalog');
+    await superAdminStore.recordAudit({ admin: auth.admin, action: 'music_record_deleted', targetType: 'track', targetId: request.params.id, ipAddress: getClientIp(request) });
+    return reply.send({ ok: true });
+  },
+);
 
 app.get<{ Querystring: { search?: string; filter?: 'all' | 'active' | 'revoked'; limit?: string; offset?: string } }>(
   '/api/admin/addons',
   async (request, reply) => {
-    if (!requireAdminAuth(request, reply)) return;
+    const auth = requireAdminAuth(request, reply, 'SUPPORT');
+    if (!auth) return;
     const search = request.query.search;
     const filter = request.query.filter;
     const limit = request.query.limit ? parseInt(request.query.limit, 10) : 50;
@@ -1088,28 +1421,34 @@ app.get<{ Querystring: { search?: string; filter?: 'all' | 'active' | 'revoked';
 app.post<{ Body?: { slug?: string; isRevoked?: boolean } }>(
   '/api/admin/addon/revoke',
   async (request, reply) => {
-    if (!requireAdminAuth(request, reply)) return;
+    const auth = requireAdminAuth(request, reply, 'ADMIN');
+    if (!auth) return;
     const slug = request.body?.slug;
     const isRevoked = request.body?.isRevoked === true;
     if (!slug) throw badRequest('slug is required');
     const success = await db.setAddonRevocation(slug, isRevoked);
+    await superAdminStore.recordAudit({ admin: auth.admin, action: isRevoked ? 'addon_revoked' : 'addon_restored', targetType: 'addon', targetId: slug, ipAddress: getClientIp(request) });
     return reply.send({ ok: success });
   }
 );
 
+// Module 6: Provider Management
 app.get('/api/admin/providers', async (request, reply) => {
-  if (!requireAdminAuth(request, reply)) return;
+  const auth = requireAdminAuth(request, reply, 'ADMIN');
+  if (!auth) return;
   const sources = 'getSources' in (racingEngine as any) ? (racingEngine as RacingProvider).getSources() : [];
   return reply.send({
     ok: true,
-    providers: sources.map(s => ({
+    providers: sources.map((s, idx) => ({
       id: s.id,
       name: s.name,
       type: s.type ?? 'built-in',
       baseUrl: s.baseUrl,
       enabled: s.enabled !== false,
-      healthStatus: s.healthStatus ?? 'operational',
-      latency: s.lastLatencyMs,
+      healthStatus: s.healthStatus ?? (s.enabled !== false ? 'operational' : 'standby'),
+      latency: s.lastLatencyMs ?? null,
+      priority: superAdminStore.getProviderPriority(s.id, (idx + 1) * 10),
+      atmosSelectionSupported: Boolean(s.atmosSelectionSupported),
     })),
   });
 });
@@ -1117,7 +1456,8 @@ app.get('/api/admin/providers', async (request, reply) => {
 app.post<{ Body?: { id?: string; enabled?: boolean } }>(
   '/api/admin/providers/toggle',
   async (request, reply) => {
-    if (!requireAdminAuth(request, reply)) return;
+    const auth = requireAdminAuth(request, reply, 'ADMIN');
+    if (!auth) return;
     const id = request.body?.id;
     const enabled = request.body?.enabled !== false;
     if (!id) throw badRequest('id is required');
@@ -1125,14 +1465,51 @@ app.post<{ Body?: { id?: string; enabled?: boolean } }>(
       (racingEngine as RacingProvider).setSourceEnabled(id, enabled);
     }
     await db.setProviderEnabled(id, enabled);
+    await superAdminStore.recordAudit({ admin: auth.admin, action: 'provider_toggled', targetType: 'provider', targetId: id, detail: `enabled=${enabled}`, ipAddress: getClientIp(request) });
     return reply.send({ ok: true, id, enabled });
   }
+);
+
+app.post<{ Params: { id: string } }>(
+  '/api/admin/providers/:id/test',
+  async (request, reply) => {
+    const auth = requireAdminAuth(request, reply, 'ADMIN');
+    if (!auth) return;
+    const sources = 'getSources' in (racingEngine as any) ? (racingEngine as RacingProvider).getSources() : [];
+    const target = sources.find(s => s.id === request.params.id);
+    if (!target) throw notFound('provider not found');
+    const t0 = Date.now();
+    try {
+      const tracks = await target.provider.search('Daft Punk', 'LOSSLESS', 'auto');
+      const latencyMs = Date.now() - t0;
+      target.lastLatencyMs = latencyMs;
+      target.healthStatus = 'operational';
+      return reply.send({ ok: true, id: target.id, latencyMs, trackCount: tracks.length, status: 'operational' });
+    } catch (err: any) {
+      target.healthStatus = 'degraded';
+      return reply.send({ ok: false, id: target.id, latencyMs: Date.now() - t0, error: err?.message || 'Probe failed', status: 'degraded' });
+    }
+  },
+);
+
+app.post<{ Params: { id: string }; Body?: { priority?: number } }>(
+  '/api/admin/providers/:id/priority',
+  async (request, reply) => {
+    const auth = requireAdminAuth(request, reply, 'ADMIN');
+    if (!auth) return;
+    const priority = Number(request.body?.priority);
+    if (!Number.isInteger(priority) || priority < 1 || priority > 999) throw badRequest('priority must be 1..999');
+    superAdminStore.setProviderPriority(request.params.id, priority);
+    await superAdminStore.recordAudit({ admin: auth.admin, action: 'provider_priority_updated', targetType: 'provider', targetId: request.params.id, detail: `priority=${priority}`, ipAddress: getClientIp(request) });
+    return reply.send({ ok: true, id: request.params.id, priority });
+  },
 );
 
 app.post<{ Body?: { manifestUrl?: string } }>(
   '/api/admin/providers/test-import',
   async (request, reply) => {
-    if (!requireAdminAuth(request, reply)) return;
+    const auth = requireAdminAuth(request, reply, 'ADMIN');
+    if (!auth) return;
     const manifestUrl = request.body?.manifestUrl?.trim();
     if (!manifestUrl) throw badRequest('manifestUrl is required');
 
@@ -1166,6 +1543,7 @@ app.post<{ Body?: { manifestUrl?: string } }>(
       health_status: 'operational',
       last_tested_at: new Date().toISOString(),
     });
+    await superAdminStore.recordAudit({ admin: auth.admin, action: 'provider_imported', targetType: 'provider', targetId: result.id!, detail: result.baseUrl, ipAddress: getClientIp(request) });
 
     return reply.send({
       ok: true,
@@ -1187,15 +1565,153 @@ app.post<{ Body?: { manifestUrl?: string } }>(
 app.delete<{ Params: { id: string } }>(
   '/api/admin/providers/:id',
   async (request, reply) => {
-    if (!requireAdminAuth(request, reply)) return;
+    const auth = requireAdminAuth(request, reply, 'ADMIN');
+    if (!auth) return;
     const id = request.params.id;
     if (!id) throw badRequest('id is required');
     if ('removeSource' in (racingEngine as any)) {
       (racingEngine as RacingProvider).removeSource(id);
     }
     await db.deleteProviderSetting(id);
+    await superAdminStore.recordAudit({ admin: auth.admin, action: 'provider_removed', targetType: 'provider', targetId: id, ipAddress: getClientIp(request) });
     return reply.send({ ok: true, id });
   }
+);
+
+// Module 7: Revenue & Subscription Analytics
+app.get('/api/admin/subscriptions', async (request, reply) => {
+  const auth = requireAdminAuth(request, reply, 'ADMIN');
+  if (!auth) return;
+  return reply.send({ ok: true, ...superAdminStore.getSubscriptionAnalytics() });
+});
+
+// Module 8: Feedback Management
+app.get<{ Querystring: { search?: string; status?: string; limit?: string; offset?: string } }>(
+  '/api/admin/feedback',
+  async (request, reply) => {
+    const auth = requireAdminAuth(request, reply, 'SUPPORT');
+    if (!auth) return;
+    const limit = request.query.limit ? parseInt(request.query.limit, 10) : 25;
+    const offset = request.query.offset ? parseInt(request.query.offset, 10) : 0;
+    return reply.send({
+      ok: true,
+      ...superAdminStore.listFeedback({ search: request.query.search, status: request.query.status, limit, offset }),
+    });
+  },
+);
+
+app.patch<{ Params: { id: string }; Body?: { status?: any; assignedTo?: string | null; internalNotes?: string; responseText?: string } }>(
+  '/api/admin/feedback/:id',
+  async (request, reply) => {
+    const auth = requireAdminAuth(request, reply, 'SUPPORT');
+    if (!auth) return;
+    const updated = superAdminStore.updateFeedback(request.params.id, request.body ?? {});
+    if (!updated) throw notFound('feedback ticket not found');
+    await superAdminStore.recordAudit({ admin: auth.admin, action: 'feedback_updated', targetType: 'feedback', targetId: request.params.id, detail: `status=${updated.status}`, ipAddress: getClientIp(request) });
+    return reply.send({ ok: true, ticket: updated });
+  },
+);
+
+// Module 9: Remote App Configuration
+app.get('/api/admin/config', async (request, reply) => {
+  const auth = requireAdminAuth(request, reply, 'EDITOR');
+  if (!auth) return;
+  return reply.send({
+    ok: true,
+    active: superAdminStore.getActiveConfig(),
+    versions: superAdminStore.listConfigVersions(),
+  });
+});
+
+app.post<{ Body?: { config?: any; comment?: string } }>(
+  '/api/admin/config',
+  async (request, reply) => {
+    const auth = requireAdminAuth(request, reply, 'ADMIN');
+    if (!auth) return;
+    if (!request.body?.config || typeof request.body.config !== 'object') {
+      throw badRequest('config object is required');
+    }
+    const published = superAdminStore.publishConfig(auth.admin, request.body.config, request.body.comment ?? '');
+    await superAdminStore.recordAudit({ admin: auth.admin, action: 'config_published', targetType: 'config', targetId: `v${published.version}`, detail: published.comment, ipAddress: getClientIp(request) });
+    return reply.send({ ok: true, active: published, versions: superAdminStore.listConfigVersions() });
+  },
+);
+
+app.post<{ Params: { version: string } }>(
+  '/api/admin/config/rollback/:version',
+  async (request, reply) => {
+    const auth = requireAdminAuth(request, reply, 'ADMIN');
+    if (!auth) return;
+    const ver = parseInt(request.params.version, 10);
+    if (!Number.isInteger(ver) || ver < 1) throw badRequest('invalid version');
+    const rolled = superAdminStore.rollbackConfig(auth.admin, ver);
+    if (!rolled) throw notFound('config version not found');
+    await superAdminStore.recordAudit({ admin: auth.admin, action: 'config_rollback', targetType: 'config', targetId: `v${ver}`, ipAddress: getClientIp(request) });
+    return reply.send({ ok: true, active: rolled, versions: superAdminStore.listConfigVersions() });
+  },
+);
+
+// Module 10: Backup Scheduler
+app.get('/api/admin/backups', async (request, reply) => {
+  const auth = requireAdminAuth(request, reply, 'ADMIN');
+  if (!auth) return;
+  return reply.send({
+    ok: true,
+    schedule: superAdminStore.getBackupSchedule(),
+    backups: superAdminStore.listBackups(),
+  });
+});
+
+app.post<{ Body?: { scheduleType?: 'manual' | 'daily' | 'weekly' } }>(
+  '/api/admin/backups',
+  async (request, reply) => {
+    const auth = requireAdminAuth(request, reply, 'ADMIN');
+    if (!auth) return;
+    const type = request.body?.scheduleType ?? 'manual';
+    const bkp = superAdminStore.createBackup(auth.admin, type, {
+      plays: playLedger.snapshot(100),
+      providers: await db.getProviderSettings(),
+    });
+    await superAdminStore.recordAudit({ admin: auth.admin, action: 'backup_created', targetType: 'backup', targetId: bkp.id, detail: `${type} (${bkp.sizeBytes} bytes)`, ipAddress: getClientIp(request) });
+    return reply.code(201).send({ ok: true, backup: bkp });
+  },
+);
+
+app.post<{ Body?: { enabled?: boolean; frequency?: 'daily' | 'weekly'; retentionCount?: number } }>(
+  '/api/admin/backups/schedule',
+  async (request, reply) => {
+    const auth = requireAdminAuth(request, reply, 'ADMIN');
+    if (!auth) return;
+    const schedule = superAdminStore.updateBackupSchedule(request.body ?? {});
+    await superAdminStore.recordAudit({ admin: auth.admin, action: 'backup_schedule_updated', targetType: 'backup', detail: `${schedule.frequency} retention=${schedule.retentionCount}`, ipAddress: getClientIp(request) });
+    return reply.send({ ok: true, schedule });
+  },
+);
+
+app.post<{ Params: { id: string } }>(
+  '/api/admin/backups/:id/verify',
+  async (request, reply) => {
+    const auth = requireAdminAuth(request, reply, 'ADMIN');
+    if (!auth) return;
+    const res = superAdminStore.verifyBackup(request.params.id);
+    if (!res.record) throw notFound('backup not found');
+    return reply.send(res);
+  },
+);
+
+app.post<{ Params: { id: string }; Body?: { confirm?: boolean } }>(
+  '/api/admin/backups/:id/restore',
+  async (request, reply) => {
+    const auth = requireAdminAuth(request, reply, 'SUPER_ADMIN');
+    if (!auth) return;
+    if (request.body?.confirm !== true) {
+      throw badRequest('Explicit confirmation (confirm: true) is required before restoring a backup');
+    }
+    const res = superAdminStore.restoreBackup(auth.admin, request.params.id);
+    if (!res.ok) return reply.code(400).send(res);
+    await superAdminStore.recordAudit({ admin: auth.admin, action: 'backup_restored', targetType: 'backup', targetId: request.params.id, ipAddress: getClientIp(request) });
+    return reply.send(res);
+  },
 );
 
 registerAddon('', racingEngine, manifests.root, 'multi');
@@ -1489,7 +2005,7 @@ async function resolveStreamWithInspection(
   return stream;
 }
 
-app.setErrorHandler((error, _request, reply) => {
+app.setErrorHandler((error, request, reply) => {
   if (error instanceof AuthStoreError) {
     return reply.code(error.statusCode).send({
       ok: false,
@@ -1498,8 +2014,11 @@ app.setErrorHandler((error, _request, reply) => {
     });
   }
   if (error instanceof AppError) return reply.code(error.statusCode).send({ error: error.message });
-  const candidate = error as { statusCode?: unknown; status?: unknown };
+  const candidate = error as { statusCode?: unknown; status?: unknown; message?: unknown };
   const status = typeof candidate.statusCode === 'number' ? candidate.statusCode : typeof candidate.status === 'number' ? candidate.status : 500;
+  if (status >= 500) {
+    superAdminStore.recordServerError(request.url.split('?')[0] ?? '/', status, String(candidate.message ?? 'Internal server error'));
+  }
   return reply.code(status).send({ error: status >= 500 ? 'upstream service unavailable' : 'request failed' });
 });
 

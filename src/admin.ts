@@ -1,7 +1,5 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { Config } from './config.js';
-import type { AddonDatabase } from './db.js';
-import type { RacingProvider, DynamicSource } from './providers/racing.js';
 import { RemoteAddonProvider } from './providers/remote-addon.js';
 
 export function generateAdminToken(config: Config): string {
@@ -55,14 +53,11 @@ export async function benchmarkAndVerifyAddon(rawUrl: string, config: Config): P
     return { ok: false, error: 'Invalid URL format' };
   }
 
-  // Base URL without manifest.json
   const basePath = parsed.pathname.replace(/\/manifest\.json$/i, '').replace(/\/+$/, '');
   const baseUrl = `${parsed.origin}${basePath}`;
   const manifestUrl = `${baseUrl}/manifest.json`;
-
   const startTime = Date.now();
 
-  // 1. Manifest verification
   let manifestName = 'External Lossless Addon';
   try {
     const controller = new AbortController();
@@ -82,7 +77,6 @@ export async function benchmarkAndVerifyAddon(rawUrl: string, config: Config): P
     return { ok: false, error: `Could not reach manifest.json: ${err?.message || err}` };
   }
 
-  // 2. Search probe (benchmark known song)
   const probe = new RemoteAddonProvider(config, baseUrl);
   let tracks: any[] = [];
   try {
@@ -101,7 +95,6 @@ export async function benchmarkAndVerifyAddon(rawUrl: string, config: Config): P
   const sampleTrack = tracks[0];
   const latencyMs = Date.now() - startTime;
 
-  // 3. Stream resolution probe
   try {
     const stream = await probe.getStream(sampleTrack.upstreamId, 'LOSSLESS', 'auto');
     if (!stream || !stream.url || !/^https:\/\//i.test(stream.url)) {
@@ -111,7 +104,6 @@ export async function benchmarkAndVerifyAddon(rawUrl: string, config: Config): P
     return { ok: false, error: `Stream probe failed: ${err?.message || err}` };
   }
 
-  // Generate clean slug ID from hostname and path
   const hostSlug = parsed.hostname.replace(/[^a-z0-9]/gi, '_').toLowerCase();
   const pathSlug = basePath ? basePath.replace(/[^a-z0-9]/gi, '_').toLowerCase() : '';
   const id = `ext_${hostSlug}${pathSlug ? '_' + pathSlug : ''}`.slice(0, 36);
@@ -131,699 +123,493 @@ export function renderAdminHtml(): string {
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>AuraBeat Addon Control Center &middot; Master Console</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-  <style>
-    :root {
-      --bg: #030712;
-      --card-bg: rgba(17, 24, 39, 0.7);
-      --card-border: rgba(255, 255, 255, 0.08);
-      --cyan: #00f2fe;
-      --cyan-dim: rgba(0, 242, 254, 0.15);
-      --emerald: #10b981;
-      --emerald-dim: rgba(16, 185, 129, 0.15);
-      --rose: #f43f5e;
-      --rose-dim: rgba(244, 63, 94, 0.15);
-      --amber: #f59e0b;
-      --amber-dim: rgba(245, 158, 11, 0.15);
-      --text-main: #f9fafb;
-      --text-muted: #9ca3af;
-      --text-dim: #6b7280;
-    }
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    body {
-      background-color: var(--bg);
-      color: var(--text-main);
-      font-family: 'Plus Jakarta Sans', sans-serif;
-      min-height: 100vh;
-      display: flex;
-      flex-direction: column;
-    }
-    .ambient-glow {
-      position: fixed;
-      top: -200px;
-      right: -100px;
-      width: 600px;
-      height: 600px;
-      background: radial-gradient(circle, rgba(0, 242, 254, 0.08) 0%, transparent 70%);
-      pointer-events: none;
-      z-index: 0;
-    }
-    .header {
-      border-bottom: 1px solid var(--card-border);
-      background: rgba(3, 7, 18, 0.8);
-      backdrop-filter: blur(12px);
-      padding: 16px 28px;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      position: sticky;
-      top: 0;
-      z-index: 50;
-    }
-    .brand-wrap { display: flex; align-items: center; gap: 12px; }
-    .brand-logo {
-      width: 38px; height: 38px; border-radius: 10px;
-      background: linear-gradient(135deg, #00f2fe, #4facfe);
-      display: flex; align-items: center; justify-content: center;
-      box-shadow: 0 0 20px rgba(0, 242, 254, 0.4);
-      color: #030712;
-    }
-    .brand-title { font-weight: 800; font-size: 18px; letter-spacing: -0.5px; }
-    .badge-master {
-      font-size: 10px; font-weight: 700; text-transform: uppercase;
-      padding: 3px 8px; border-radius: 6px;
-      background: var(--cyan-dim); color: var(--cyan);
-      border: 1px solid rgba(0, 242, 254, 0.3);
-      margin-left: 8px;
-    }
-    .header-actions { display: flex; align-items: center; gap: 12px; }
-    .btn {
-      padding: 8px 16px; border-radius: 8px; font-size: 13px; font-weight: 600;
-      cursor: pointer; transition: all 0.2s; display: inline-flex; align-items: center; gap: 6px;
-      border: 1px solid transparent; font-family: inherit;
-    }
-    .btn-primary { background: linear-gradient(135deg, #00f2fe, #4facfe); color: #030712; border: none; }
-    .btn-primary:hover { transform: translateY(-1px); box-shadow: 0 4px 15px rgba(0, 242, 254, 0.35); }
-    .btn-secondary { background: rgba(255, 255, 255, 0.05); color: var(--text-main); border: 1px solid var(--card-border); }
-    .btn-secondary:hover { background: rgba(255, 255, 255, 0.1); }
-    .btn-danger { background: var(--rose-dim); color: var(--rose); border: 1px solid rgba(244, 63, 94, 0.3); }
-    .btn-danger:hover { background: rgba(244, 63, 94, 0.25); }
-    .btn-success { background: var(--emerald-dim); color: var(--emerald); border: 1px solid rgba(16, 185, 129, 0.3); }
-    .btn-success:hover { background: rgba(16, 185, 129, 0.25); }
-    
-    .container { max-width: 1320px; width: 100%; margin: 0 auto; padding: 28px 20px; position: relative; z-index: 1; flex: 1; }
-
-    /* Auth Overlay */
-    #auth-screen {
-      position: fixed; inset: 0; background: rgba(3, 7, 18, 0.95);
-      backdrop-filter: blur(20px); z-index: 100; display: flex;
-      align-items: center; justify-content: center; padding: 20px;
-    }
-    .login-card {
-      width: 100%; max-width: 440px; background: var(--card-bg);
-      border: 1px solid var(--card-border); border-radius: 16px;
-      padding: 36px 32px; box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.7);
-      text-align: center;
-    }
-    .login-icon {
-      width: 56px; height: 56px; border-radius: 14px; margin: 0 auto 16px;
-      background: var(--cyan-dim); border: 1px solid rgba(0, 242, 254, 0.3);
-      display: flex; align-items: center; justify-content: center; color: var(--cyan);
-    }
-    .input-field {
-      width: 100%; background: rgba(0, 0, 0, 0.4); border: 1px solid var(--card-border);
-      border-radius: 10px; padding: 12px 16px; color: #fff; font-size: 14px;
-      margin: 18px 0 12px; outline: none; transition: border-color 0.2s;
-      font-family: inherit;
-    }
-    .input-field:focus { border-color: var(--cyan); box-shadow: 0 0 12px var(--cyan-dim); }
-
-    /* Nav Tabs */
-    .tabs {
-      display: flex; gap: 8px; border-bottom: 1px solid var(--card-border);
-      margin-bottom: 24px; padding-bottom: 8px;
-    }
-    .tab-btn {
-      padding: 10px 18px; border-radius: 8px; font-size: 14px; font-weight: 600;
-      color: var(--text-muted); background: transparent; border: none; cursor: pointer;
-      display: flex; align-items: center; gap: 8px; transition: all 0.2s;
-    }
-    .tab-btn:hover { color: #fff; background: rgba(255, 255, 255, 0.04); }
-    .tab-btn.active { color: var(--cyan); background: var(--cyan-dim); border: 1px solid rgba(0, 242, 254, 0.2); }
-
-    /* Stats Grid */
-    .stats-grid {
-      display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-      gap: 16px; margin-bottom: 24px;
-    }
-    .stat-card {
-      background: var(--card-bg); border: 1px solid var(--card-border);
-      border-radius: 12px; padding: 20px;
-    }
-    .stat-label { font-size: 12px; color: var(--text-muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; }
-    .stat-value { font-size: 28px; font-weight: 800; color: #fff; margin-top: 6px; }
-
-    /* Cards & Panels */
-    .panel {
-      background: var(--card-bg); border: 1px solid var(--card-border);
-      border-radius: 14px; padding: 24px; margin-bottom: 24px;
-    }
-    .panel-header {
-      display: flex; justify-content: space-between; align-items: center;
-      margin-bottom: 20px; flex-wrap: wrap; gap: 12px;
-    }
-    .panel-title { font-size: 17px; font-weight: 700; color: #fff; display: flex; align-items: center; gap: 8px; }
-
-    /* Tables */
-    .table-wrap { overflow-x: auto; }
-    table { width: 100%; border-collapse: collapse; text-align: left; font-size: 13px; }
-    th {
-      padding: 12px 16px; font-weight: 600; color: var(--text-muted);
-      border-bottom: 1px solid var(--card-border); font-size: 12px; text-transform: uppercase;
-    }
-    td { padding: 14px 16px; border-bottom: 1px solid rgba(255, 255, 255, 0.04); }
-    tr:hover td { background: rgba(255, 255, 255, 0.02); }
-
-    /* Status Badges */
-    .badge {
-      display: inline-flex; align-items: center; gap: 5px;
-      padding: 4px 9px; border-radius: 6px; font-size: 11px; font-weight: 600;
-    }
-    .badge-active { background: var(--emerald-dim); color: var(--emerald); border: 1px solid rgba(16, 185, 129, 0.3); }
-    .badge-revoked { background: var(--rose-dim); color: var(--rose); border: 1px solid rgba(244, 63, 94, 0.3); }
-    .badge-healthy { background: var(--emerald-dim); color: var(--emerald); }
-    .badge-disabled { background: rgba(255, 255, 255, 0.08); color: var(--text-muted); }
-
-    /* Switch Toggle */
-    .switch {
-      position: relative; display: inline-block; width: 44px; height: 24px;
-    }
-    .switch input { opacity: 0; width: 0; height: 0; }
-    .slider {
-      position: absolute; cursor: pointer; inset: 0;
-      background-color: rgba(255, 255, 255, 0.1);
-      transition: .3s; border-radius: 24px; border: 1px solid var(--card-border);
-    }
-    .slider:before {
-      position: absolute; content: ""; height: 16px; width: 16px;
-      left: 3px; bottom: 3px; background-color: #fff;
-      transition: .3s; border-radius: 50%;
-    }
-    input:checked + .slider { background-color: var(--cyan); border-color: var(--cyan); }
-    input:checked + .slider:before { transform: translateX(20px); background-color: #030712; }
-
-    .url-chip {
-      font-family: 'JetBrains Mono', monospace; font-size: 12px; color: var(--cyan);
-      background: rgba(0, 0, 0, 0.4); padding: 4px 8px; border-radius: 6px;
-      border: 1px solid rgba(0, 242, 254, 0.15); max-width: 260px;
-      display: inline-block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-    }
-
-    .toast {
-      position: fixed; bottom: 24px; right: 24px; z-index: 200;
-      padding: 12px 20px; border-radius: 10px; font-size: 13px; font-weight: 600;
-      background: rgba(17, 24, 39, 0.95); border: 1px solid var(--card-border);
-      box-shadow: 0 10px 30px rgba(0,0,0,0.5); backdrop-filter: blur(10px);
-      display: none; align-items: center; gap: 8px;
-    }
-  </style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AuraBeat Addon · Super Admin Console</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#09090b;--surface:#111114;--card:rgba(20,20,24,0.88);--border:rgba(255,255,255,0.08);--border-hi:rgba(255,255,255,0.16);--ink:#fafafa;--ink2:#a1a1aa;--muted:#71717a;--ok:#34d399;--warn:#fbbf24;--err:#fb7185;--accent:#38bdf8;--mono:JetBrains Mono,monospace}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:radial-gradient(75% 40% at 50% -10%,rgba(255,255,255,0.05),transparent 70%),var(--bg);color:var(--ink);font-family:Inter,-apple-system,sans-serif;min-height:100vh}
+.login-wrap{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px}
+.login-card{width:100%;max-width:410px;background:var(--card);border:1px solid var(--border-hi);border-radius:18px;padding:32px;box-shadow:0 24px 60px rgba(0,0,0,0.75)}
+.app-shell{display:none;min-height:100vh}
+.sidebar{position:fixed;inset:0 auto 0 0;width:248px;background:var(--surface);border-right:1px solid var(--border);display:flex;flex-direction:column;padding:18px 12px;z-index:40;overflow-y:auto}
+.main{margin-left:248px;padding:24px 28px 60px;min-height:100vh}
+.topbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:22px;flex-wrap:wrap}
+.nav-item{display:flex;align-items:center;gap:10px;width:100%;padding:9px 12px;border-radius:10px;border:none;background:transparent;color:var(--ink2);font-size:13px;font-weight:600;cursor:pointer;text-align:left;transition:background .15s,color .15s}
+.nav-item:hover{background:rgba(255,255,255,0.05);color:var(--ink)}
+.nav-item.active{background:rgba(255,255,255,0.11);color:var(--ink)}
+.grid-4{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px;margin-bottom:18px}
+.grid-2{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px;margin-bottom:18px}
+.panel{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:18px;box-shadow:0 1px 0 rgba(255,255,255,0.06) inset}
+.metric-lbl{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:700}
+.metric-val{font-size:26px;font-weight:800;margin-top:6px;letter-spacing:-.02em}
+.metric-sub{font-size:12px;color:var(--ink2);margin-top:4px}
+.btn{padding:8px 14px;border-radius:9px;border:1px solid var(--border-hi);background:rgba(255,255,255,0.06);color:var(--ink);font-size:12px;font-weight:600;cursor:pointer;font-family:inherit}
+.btn:hover{background:rgba(255,255,255,0.12)}
+.btn-primary{background:linear-gradient(180deg,#fff,#e4e4e8);color:#09090b;border-color:rgba(255,255,255,0.75)}
+.btn-danger{background:rgba(251,113,133,0.14);border-color:rgba(251,113,133,0.35);color:var(--err)}
+.inp{width:100%;padding:9px 12px;border-radius:9px;border:1px solid var(--border-hi);background:#0c0c0f;color:var(--ink);font-size:13px;font-family:inherit;outline:none}
+.inp:focus{border-color:rgba(255,255,255,0.45)}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.tbl-wrap{overflow-x:auto;margin-top:12px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{padding:10px 12px;border-bottom:1px solid var(--border);text-align:left;vertical-align:middle}
+th{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);font-weight:700}
+.pill{display:inline-flex;align-items:center;padding:3px 9px;border-radius:999px;font-size:11px;font-weight:700}
+.pill-ok{background:rgba(52,211,153,0.14);color:var(--ok)}
+.pill-warn{background:rgba(251,191,36,0.14);color:var(--warn)}
+.pill-err{background:rgba(251,113,133,0.14);color:var(--err)}
+.pill-muted{background:rgba(255,255,255,0.08);color:var(--ink2)}
+.bar-row{display:flex;align-items:end;gap:8px;height:96px;padding-top:12px}
+.bar-col{flex:1;display:flex;flex-direction:column;align-items:center;gap:4px}
+.bar-fill{width:100%;max-width:34px;background:linear-gradient(180deg,#38bdf8,#0284c7);border-radius:6px 6px 2px 2px;min-height:4px}
+.section{display:none}.section.active{display:block}
+.mobile-btn{display:none}
+@media(max-width:860px){.sidebar{transform:translateX(-100%);transition:transform .2s}.sidebar.open{transform:translateX(0)}.main{margin-left:0;padding:18px 14px 50px}.mobile-btn{display:inline-flex}}
+</style>
 </head>
 <body>
-  <div class="ambient-glow"></div>
-
-  <!-- Header -->
-  <header class="header">
-    <div class="brand-wrap">
-      <div class="brand-logo">
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
+<div class="login-wrap" id="login-view">
+  <div class="login-card">
+    <div style="font-size:12px;font-weight:700;color:var(--ok);letter-spacing:.08em;text-transform:uppercase;margin-bottom:6px;">Master Admin Access</div>
+    <h1 style="font-size:22px;font-weight:800;margin-bottom:6px;">AuraBeat Super Admin</h1>
+    <p style="font-size:13px;color:var(--ink2);margin-bottom:20px;">Sign in with your administrator credentials.</p>
+    <div id="login-err" style="display:none;margin-bottom:12px;padding:10px;border-radius:9px;background:rgba(251,113,133,0.14);color:var(--err);font-size:12px;"></div>
+    <form onsubmit="return doAdminLogin(event)">
+      <div style="margin-bottom:12px;">
+        <label style="display:block;font-size:12px;color:var(--ink2);margin-bottom:5px;">Username</label>
+        <input class="inp" id="adm-user" type="text" required autocomplete="username" placeholder="superadmin">
       </div>
-      <div>
-        <div style="display:flex; align-items:center;">
-          <span class="brand-title">AuraBeat Addon</span>
-          <span class="badge-master">Master Console</span>
+      <div style="margin-bottom:18px;">
+        <label style="display:block;font-size:12px;color:var(--ink2);margin-bottom:5px;">Password</label>
+        <input class="inp" id="adm-pass" type="password" required autocomplete="current-password" placeholder="Enter admin password">
+      </div>
+      <button type="submit" class="btn btn-primary" style="width:100%;padding:11px;">Sign In to Console</button>
+    </form>
+  </div>
+</div>
+
+<div class="app-shell" id="app-shell">
+  <aside class="sidebar" id="sidebar">
+    <div style="padding:6px 10px 16px;border-bottom:1px solid var(--border);margin-bottom:12px;">
+      <div style="font-size:15px;font-weight:800;">AuraBeat Console</div>
+      <div id="adm-badge" style="font-size:11px;color:var(--ok);margin-top:3px;">SUPER_ADMIN</div>
+    </div>
+    <button class="nav-item active" data-sec="overview" onclick="nav('overview')">Dashboard</button>
+    <button class="nav-item" data-sec="users" onclick="nav('users')">User Management</button>
+    <button class="nav-item" data-sec="analytics" onclick="nav('analytics')">Music Analytics</button>
+    <button class="nav-item" data-sec="server" onclick="nav('server')">Server Management</button>
+    <button class="nav-item" data-sec="music" onclick="nav('music')">Music Catalog</button>
+    <button class="nav-item" data-sec="providers" onclick="nav('providers')">Providers</button>
+    <button class="nav-item" data-sec="subscriptions" onclick="nav('subscriptions')">Subscriptions</button>
+    <button class="nav-item" data-sec="feedback" onclick="nav('feedback')">Feedback Center</button>
+    <button class="nav-item" data-sec="config" onclick="nav('config')">App Config</button>
+    <button class="nav-item" data-sec="backups" onclick="nav('backups')">Backup Scheduler</button>
+    <button class="nav-item" data-sec="admins" onclick="nav('admins')">Admins &amp; Audit</button>
+    <div style="margin-top:auto;padding-top:14px;border-top:1px solid var(--border);display:flex;flex-direction:column;gap:6px;">
+      <button class="btn" onclick="doLogout(false)">Sign Out</button>
+      <button class="btn btn-danger" onclick="doLogout(true)">Logout All Devices</button>
+    </div>
+  </aside>
+
+  <main class="main">
+    <div class="topbar">
+      <div class="row">
+        <button class="btn mobile-btn" onclick="document.getElementById('sidebar').classList.toggle('open')">Menu</button>
+        <h2 id="page-title" style="font-size:20px;font-weight:800;">Dashboard</h2>
+      </div>
+      <div class="row">
+        <span class="pill pill-ok" id="sys-pill">Operational</span>
+        <button class="btn" onclick="refreshCurrent()">Refresh</button>
+      </div>
+    </div>
+
+    <section class="section active" id="sec-overview">
+      <div class="grid-4" id="ov-kpis"></div>
+      <div class="grid-2">
+        <div class="panel">
+          <div style="font-weight:700;margin-bottom:8px;">7-Day User Growth</div>
+          <div class="bar-row" id="ov-growth"></div>
+        </div>
+        <div class="panel">
+          <div style="font-weight:700;margin-bottom:8px;">Most Played Songs</div>
+          <div id="ov-top-tracks" style="font-size:13px;color:var(--ink2);"></div>
         </div>
       </div>
-    </div>
-    <div class="header-actions">
-      <a href="/" class="btn btn-secondary" target="_blank">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
-        Public Portal
-      </a>
-      <button class="btn btn-danger" onclick="adminLogout()">Sign Out</button>
-    </div>
-  </header>
-
-  <main class="container">
-    <!-- Top Stats -->
-    <div class="stats-grid">
-      <div class="stat-card">
-        <div class="stat-label">Total Minted Endpoints</div>
-        <div class="stat-value" id="stat-total-addons">-</div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-label">Active Provider Pool</div>
-        <div class="stat-value" id="stat-active-providers">-</div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-label">Racing Engine State</div>
-        <div class="stat-value" style="color:var(--emerald);">OPERATIONAL</div>
-      </div>
-    </div>
-
-    <!-- Navigation Tabs -->
-    <div class="tabs">
-      <button class="tab-btn active" id="tab-btn-providers" onclick="switchTab('providers')">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
-        Provider Control Center
-      </button>
-      <button class="tab-btn" id="tab-btn-addons" onclick="switchTab('addons')">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
-        User Addon Links
-      </button>
-      <button class="tab-btn" id="tab-btn-import" onclick="switchTab('import')">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
-        Auto-Benchmark Addon Importer
-      </button>
-    </div>
-
-    <!-- Tab 1: Providers Control -->
-    <section id="tab-providers">
-      <div class="panel">
-        <div class="panel-header">
-          <div>
-            <div class="panel-title">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polygon points="10 8 16 12 10 16 10 8"/></svg>
-              Live Upstream Racing Pool
-            </div>
-            <p style="font-size:13px; color:var(--text-muted); margin-top:4px;">
-              One-click disable or enable resolvers. Toggling immediately removes/adds the provider to the multi-source racing loop without server restarts.
-            </p>
-          </div>
-          <button class="btn btn-secondary" onclick="loadProviders()">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
-            Refresh Pool
-          </button>
+      <div class="grid-2">
+        <div class="panel">
+          <div style="font-weight:700;margin-bottom:8px;">Recent Registrations</div>
+          <div id="ov-regs" style="font-size:13px;color:var(--ink2);"></div>
         </div>
-
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Status</th>
-                <th>Provider Name</th>
-                <th>Type</th>
-                <th>Base Endpoint</th>
-                <th>Action</th>
-              </tr>
-            </thead>
-            <tbody id="providers-table-body">
-              <tr><td colspan="5" style="text-align:center; color:var(--text-dim); padding:24px;">Loading providers...</td></tr>
-            </tbody>
-          </table>
+        <div class="panel">
+          <div style="font-weight:700;margin-bottom:8px;">Recent Admin Activity &amp; Errors</div>
+          <div id="ov-audit" style="font-size:12px;color:var(--ink2);"></div>
         </div>
       </div>
     </section>
 
-    <!-- Tab 2: User Addons -->
-    <section id="tab-addons" style="display:none;">
+    <section class="section" id="sec-users">
       <div class="panel">
-        <div class="panel-header">
-          <div>
-            <div class="panel-title">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-              Generated User Addon Endpoints
-            </div>
-            <p style="font-size:13px; color:var(--text-muted); margin-top:4px;">
-              Inspect all claimed endpoints, owners, and instantly revoke compromised or abusive links.
-            </p>
+        <div class="row" style="justify-content:space-between;">
+          <div class="row">
+            <input class="inp" id="u-search" placeholder="Search name or email..." style="width:220px;">
+            <select class="inp" id="u-status" style="width:140px;">
+              <option value="all">All Status</option>
+              <option value="active">Active</option>
+              <option value="suspended">Suspended</option>
+              <option value="pending_verification">Pending</option>
+            </select>
+            <input class="inp" id="u-date" type="date" style="width:150px;">
+            <button class="btn btn-primary" onclick="loadUsers(0)">Filter</button>
           </div>
-          <div style="display:flex; gap:8px;">
-            <input type="text" id="addon-search-input" placeholder="Search email or slug..." class="input-field" style="margin:0; width:220px; padding:8px 12px; font-size:13px;" onkeyup="handleAddonSearch(event)">
-            <button class="btn btn-secondary" onclick="loadAddons()">Search</button>
+          <div id="u-total" style="font-size:12px;color:var(--ink2);"></div>
+        </div>
+        <div class="tbl-wrap"><table><thead><tr><th>User</th><th>Status</th><th>Role</th><th>Sessions</th><th>Streams</th><th>Actions</th></tr></thead><tbody id="u-tbody"></tbody></table></div>
+      </div>
+    </section>
+
+    <section class="section" id="sec-analytics">
+      <div class="panel" style="margin-bottom:16px;">
+        <div class="row" style="justify-content:space-between;">
+          <div class="row">
+            <select class="inp" id="an-tier" style="width:170px;" onchange="loadAnalytics()">
+              <option value="all">All Tiers</option>
+              <option value="dolby_atmos">Dolby Atmos</option>
+              <option value="hires_24bit">24-bit Hi-Res</option>
+              <option value="lossless_16bit">CD Lossless</option>
+              <option value="high_320">High 320 kbps</option>
+            </select>
+            <input class="inp" id="an-q" placeholder="Filter song/artist..." style="width:200px;">
+            <button class="btn" onclick="loadAnalytics()">Apply</button>
+          </div>
+          <a class="btn btn-primary" href="/api/admin/analytics/export.csv" target="_blank" style="text-decoration:none;">Export CSV</a>
+        </div>
+      </div>
+      <div class="grid-4" id="an-kpis"></div>
+      <div class="grid-2">
+        <div class="panel"><div style="font-weight:700;margin-bottom:10px;">Top Songs</div><div id="an-songs"></div></div>
+        <div class="panel"><div style="font-weight:700;margin-bottom:10px;">Top Artists &amp; Albums</div><div id="an-artists"></div></div>
+      </div>
+    </section>
+
+    <section class="section" id="sec-server">
+      <div class="grid-4" id="srv-kpis"></div>
+      <div class="panel">
+        <div class="row" style="justify-content:space-between;margin-bottom:12px;">
+          <div style="font-weight:700;">Server Diagnostics &amp; Error Logs</div>
+          <button class="btn btn-primary" onclick="runHealthCheck()">Run Health Check</button>
+        </div>
+        <div id="srv-diag" style="font-size:13px;color:var(--ink2);"></div>
+      </div>
+    </section>
+
+    <section class="section" id="sec-music">
+      <div class="panel">
+        <div class="row" style="justify-content:space-between;">
+          <div class="row">
+            <input class="inp" id="m-search" placeholder="Search title, artist, album..." style="width:230px;">
+            <select class="inp" id="m-filter" style="width:170px;">
+              <option value="all">All Tracks</option>
+              <option value="missing_metadata">Missing Metadata</option>
+              <option value="duplicates">Duplicates</option>
+              <option value="invalid">Invalid</option>
+            </select>
+            <button class="btn btn-primary" onclick="loadMusic()">Search</button>
+          </div>
+          <div id="m-stats" style="font-size:12px;color:var(--ink2);"></div>
+        </div>
+        <div class="tbl-wrap"><table><thead><tr><th>Title</th><th>Artist</th><th>Album</th><th>Provider</th><th>Issues</th><th>Actions</th></tr></thead><tbody id="m-tbody"></tbody></table></div>
+      </div>
+    </section>
+
+    <section class="section" id="sec-providers">
+      <div class="panel" style="margin-bottom:16px;">
+        <div class="row">
+          <input class="inp" id="p-import-url" placeholder="https://remote-addon.example/manifest.json" style="flex:1;min-width:220px;">
+          <button class="btn btn-primary" onclick="importProvider()">Test &amp; Import Addon</button>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="tbl-wrap"><table><thead><tr><th>Provider</th><th>Type</th><th>Status</th><th>Priority</th><th>Latency</th><th>Actions</th></tr></thead><tbody id="p-tbody"></tbody></table></div>
+      </div>
+    </section>
+
+    <section class="section" id="sec-subscriptions">
+      <div id="sub-banner" class="panel" style="margin-bottom:16px;border-color:rgba(251,191,36,0.35);"></div>
+      <div class="grid-4" id="sub-kpis"></div>
+    </section>
+
+    <section class="section" id="sec-feedback">
+      <div class="panel">
+        <div class="row" style="margin-bottom:12px;">
+          <input class="inp" id="fb-search" placeholder="Search tickets..." style="width:220px;">
+          <select class="inp" id="fb-status" style="width:160px;">
+            <option value="all">All Statuses</option>
+            <option value="New">New</option>
+            <option value="Under Review">Under Review</option>
+            <option value="In Progress">In Progress</option>
+            <option value="Resolved">Resolved</option>
+            <option value="Closed">Closed</option>
+          </select>
+          <button class="btn btn-primary" onclick="loadFeedback()">Filter</button>
+        </div>
+        <div class="tbl-wrap"><table><thead><tr><th>Subject</th><th>User</th><th>Category</th><th>Status</th><th>Assigned</th><th>Actions</th></tr></thead><tbody id="fb-tbody"></tbody></table></div>
+      </div>
+    </section>
+
+    <section class="section" id="sec-config">
+      <div class="grid-2">
+        <div class="panel">
+          <div style="font-weight:700;margin-bottom:12px;">Remote App Configuration</div>
+          <div style="display:flex;flex-direction:column;gap:10px;">
+            <label style="font-size:12px;color:var(--ink2);">Featured Title<input class="inp" id="cfg-title"></label>
+            <label style="font-size:12px;color:var(--ink2);">Announcement Text<input class="inp" id="cfg-ann"></label>
+            <label style="font-size:12px;color:var(--ink2);">Min App Version<input class="inp" id="cfg-minver"></label>
+            <div class="row">
+              <label style="font-size:12px;color:var(--ink2);"><input type="checkbox" id="cfg-maint"> Maintenance Mode</label>
+              <label style="font-size:12px;color:var(--ink2);"><input type="checkbox" id="cfg-ann-vis"> Show Announcement</label>
+              <label style="font-size:12px;color:var(--ink2);"><input type="checkbox" id="cfg-search"> Search Enabled</label>
+            </div>
+            <label style="font-size:12px;color:var(--ink2);">Publish Comment<input class="inp" id="cfg-comment" placeholder="Reason for change"></label>
+            <button class="btn btn-primary" onclick="publishConfig()">Publish New Version</button>
           </div>
         </div>
-
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Status</th>
-                <th>User / Email</th>
-                <th>Addon Manifest</th>
-                <th>Created</th>
-                <th>Daily Limit</th>
-                <th>Action</th>
-              </tr>
-            </thead>
-            <tbody id="addons-table-body">
-              <tr><td colspan="6" style="text-align:center; color:var(--text-dim); padding:24px;">Loading addons...</td></tr>
-            </tbody>
-          </table>
+        <div class="panel">
+          <div style="font-weight:700;margin-bottom:10px;">Version History &amp; Rollback</div>
+          <div id="cfg-versions"></div>
         </div>
       </div>
     </section>
 
-    <!-- Tab 3: Benchmark Importer -->
-    <section id="tab-import" style="display:none;">
-      <div class="panel">
-        <div class="panel-header">
-          <div>
-            <div class="panel-title">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
-              Automated Benchmark Addon Importer
-            </div>
-            <p style="font-size:13px; color:var(--text-muted); margin-top:4px;">
-              Paste any Stremio / Qobuz / Lossless manifest URL. The tester automatically runs a live benchmark query (testing manifest schema, search probe for known tracks, and stream link resolution). If it passes, it is added to the active racing pool.
-            </p>
+    <section class="section" id="sec-backups">
+      <div class="panel" style="margin-bottom:16px;">
+        <div class="row" style="justify-content:space-between;">
+          <div class="row">
+            <select class="inp" id="bkp-freq" style="width:130px;"><option value="daily">Daily</option><option value="weekly">Weekly</option></select>
+            <input class="inp" id="bkp-ret" type="number" min="1" max="30" value="7" style="width:90px;">
+            <button class="btn" onclick="saveBackupSchedule()">Save Schedule</button>
           </div>
+          <button class="btn btn-primary" onclick="createBackup()">Create Encrypted Backup</button>
         </div>
+      </div>
+      <div class="panel">
+        <div class="tbl-wrap"><table><thead><tr><th>ID</th><th>Type</th><th>Status</th><th>Size</th><th>Checksum</th><th>Actions</th></tr></thead><tbody id="bkp-tbody"></tbody></table></div>
+      </div>
+    </section>
 
-        <div style="max-width:680px;">
-          <label style="font-size:13px; font-weight:600; color:var(--text-muted);">Upstream Manifest URL</label>
-          <div style="display:flex; gap:10px; margin-top:6px;">
-            <input type="url" id="import-url-input" class="input-field" placeholder="https://abc-addon.hostyay.xyz/manifest.json" style="margin:0;">
-            <button class="btn btn-primary" id="btn-import-addon" onclick="importAddonCandidate()" style="white-space:nowrap;">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
-              Run Benchmark & Add
-            </button>
+    <section class="section" id="sec-admins">
+      <div class="grid-2">
+        <div class="panel">
+          <div style="font-weight:700;margin-bottom:10px;">Create Administrator (SUPER_ADMIN)</div>
+          <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:14px;">
+            <input class="inp" id="na-user" placeholder="Username">
+            <input class="inp" id="na-email" placeholder="admin@aurabeat.app">
+            <input class="inp" id="na-pass" type="password" placeholder="Strong password">
+            <select class="inp" id="na-role"><option value="SUPPORT">SUPPORT</option><option value="EDITOR">EDITOR</option><option value="ADMIN">ADMIN</option><option value="SUPER_ADMIN">SUPER_ADMIN</option></select>
+            <button class="btn btn-primary" onclick="createAdminUser()">Create Admin</button>
           </div>
-
-          <div id="import-feedback" style="margin-top:16px; display:none; padding:16px; border-radius:10px; font-size:13px; line-height:1.5;"></div>
+          <div id="adm-list" style="font-size:13px;"></div>
+        </div>
+        <div class="panel">
+          <div style="font-weight:700;margin-bottom:10px;">Audit Logs</div>
+          <div id="aud-list" style="font-size:12px;color:var(--ink2);max-height:420px;overflow-y:auto;"></div>
         </div>
       </div>
     </section>
   </main>
+</div>
 
-  <!-- Login Modal -->
-  <div id="auth-screen" style="display:none;">
-    <div class="login-card">
-      <div class="login-icon">
-        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-      </div>
-      <h2 style="font-size:22px; font-weight:800; color:#fff;">Master Admin Access</h2>
-      <p style="font-size:13px; color:var(--text-muted); margin-top:6px;">Enter the master cryptographic key to unlock platform controls</p>
-      
-      <form onsubmit="handleAdminLogin(event)">
-        <input type="password" id="admin-password-input" class="input-field" placeholder="Master Administrative Key" required autocomplete="current-password">
-        <button type="submit" class="btn btn-primary" id="login-submit-btn" style="width:100%; justify-content:center; padding:12px;">Unlock Console</button>
-      </form>
-      <div id="login-error-msg" style="color:var(--rose); font-size:13px; margin-top:12px; display:none;"></div>
-    </div>
-  </div>
-
-  <div id="toast-el" class="toast"></div>
-
-  <script>
-    var currentTab = 'providers';
-
-    function showToast(msg, isError) {
-      var t = document.getElementById('toast-el');
-      t.innerText = msg;
-      t.style.display = 'flex';
-      t.style.borderColor = isError ? 'var(--rose)' : 'var(--cyan)';
-      t.style.color = isError ? 'var(--rose)' : 'var(--cyan)';
-      setTimeout(function() { t.style.display = 'none'; }, 2500);
-    }
-
-    function switchTab(name) {
-      currentTab = name;
-      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
-      document.getElementById('tab-btn-' + name).classList.add('active');
-      document.getElementById('tab-providers').style.display = name === 'providers' ? 'block' : 'none';
-      document.getElementById('tab-addons').style.display = name === 'addons' ? 'block' : 'none';
-      document.getElementById('tab-import').style.display = name === 'import' ? 'block' : 'none';
-
-      if (name === 'providers') loadProviders();
-      if (name === 'addons') loadAddons();
-    }
-
-    async function checkAuth() {
-      try {
-        var res = await fetch('/api/admin/overview');
-        if (res.status === 401) {
-          document.getElementById('auth-screen').style.display = 'flex';
-          return false;
-        }
-        document.getElementById('auth-screen').style.display = 'none';
-        var data = await res.json();
-        if (data.ok) {
-          document.getElementById('stat-total-addons').innerText = (data.totalAddons || 0).toLocaleString();
-          document.getElementById('stat-active-providers').innerText = (data.activeProviders || 0) + ' Upstreams';
-        }
-        return true;
-      } catch (err) {
-        return false;
-      }
-    }
-
-    async function handleAdminLogin(e) {
-      e.preventDefault();
-      var passInput = document.getElementById('admin-password-input');
-      var errEl = document.getElementById('login-error-msg');
-      var btn = document.getElementById('login-submit-btn');
-
-      btn.disabled = true;
-      btn.innerText = 'Verifying...';
-      errEl.style.display = 'none';
-
-      try {
-        var res = await fetch('/api/admin/login', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ password: passInput.value })
-        });
-        var data = await res.json();
-        if (res.ok && data.ok) {
-          document.getElementById('auth-screen').style.display = 'none';
-          passInput.value = '';
-          loadOverview();
-          loadProviders();
-        } else {
-          errEl.innerText = data.error || 'Invalid credentials';
-          errEl.style.display = 'block';
-        }
-      } catch (err) {
-        errEl.innerText = 'Network error: ' + err.message;
-        errEl.style.display = 'block';
-      } finally {
-        btn.disabled = false;
-        btn.innerText = 'Unlock Console';
-      }
-    }
-
-    async function adminLogout() {
-      await fetch('/api/admin/logout', { method: 'POST' });
-      document.getElementById('auth-screen').style.display = 'flex';
-    }
-
-    async function loadOverview() {
-      try {
-        var res = await fetch('/api/admin/overview');
-        if (res.ok) {
-          var data = await res.json();
-          document.getElementById('stat-total-addons').innerText = (data.totalAddons || 0).toLocaleString();
-          document.getElementById('stat-active-providers').innerText = (data.activeProviders || 0) + ' Upstreams';
-        }
-      } catch {}
-    }
-
-    async function loadProviders() {
-      var tbody = document.getElementById('providers-table-body');
-      tbody.innerHTML = '<tr><td colspan="5" style="text-align:center; color:var(--text-dim); padding:24px;">Refreshing pool...</td></tr>';
-      try {
-        var res = await fetch('/api/admin/providers');
-        if (res.status === 401) return checkAuth();
-        var data = await res.json();
-        if (!data.providers || data.providers.length === 0) {
-          tbody.innerHTML = '<tr><td colspan="5" style="text-align:center; color:var(--text-dim); padding:24px;">No providers in pool</td></tr>';
-          return;
-        }
-
-        tbody.innerHTML = data.providers.map(function(p) {
-          var isChecked = p.enabled ? 'checked' : '';
-          var statusBadge = p.enabled 
-            ? '<span class="badge badge-active"><span style="width:6px;height:6px;border-radius:50%;background:var(--emerald);"></span> Active</span>'
-            : '<span class="badge badge-disabled">Disabled</span>';
-          
-          var deleteBtn = p.type === 'remote-addon' 
-            ? '<button class="btn btn-danger" style="padding:4px 8px; font-size:11px;" onclick="deleteProvider(\\'' + p.id + '\\')">Delete</button>'
-            : '<span style="color:var(--text-dim); font-size:11px;">Built-in</span>';
-
-          return '<tr>' +
-            '<td>' + statusBadge + '</td>' +
-            '<td><strong style="color:#fff;">' + p.name + '</strong><br><span style="font-size:11px; color:var(--text-dim); font-family:monospace;">' + p.id + '</span></td>' +
-            '<td><span class="badge badge-disabled">' + (p.type || 'built-in') + '</span></td>' +
-            '<td><span class="url-chip">' + (p.baseUrl || 'native') + '</span></td>' +
-            '<td><div style="display:flex; align-items:center; gap:12px;">' +
-              '<label class="switch"><input type="checkbox" ' + isChecked + ' onchange="toggleProvider(\\'' + p.id + '\\', this.checked)"><span class="slider"></span></label>' +
-              deleteBtn +
-            '</div></td>' +
-          '</tr>';
-        }).join('');
-      } catch (err) {
-        tbody.innerHTML = '<tr><td colspan="5" style="text-align:center; color:var(--rose); padding:24px;">Error: ' + err.message + '</td></tr>';
-      }
-    }
-
-    async function toggleProvider(id, enabled) {
-      try {
-        var res = await fetch('/api/admin/providers/toggle', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ id: id, enabled: enabled })
-        });
-        var data = await res.json();
-        if (res.ok && data.ok) {
-          showToast(id + (enabled ? ' enabled' : ' disabled') + ' in racing loop');
-          loadProviders();
-          loadOverview();
-        } else {
-          showToast('Failed to toggle provider: ' + (data.error || 'Unknown error'), true);
-          loadProviders();
-        }
-      } catch (err) {
-        showToast('Error: ' + err.message, true);
-        loadProviders();
-      }
-    }
-
-    async function deleteProvider(id) {
-      if (!confirm('Are you sure you want to remove ' + id + ' from the provider pool?')) return;
-      try {
-        var res = await fetch('/api/admin/providers/' + encodeURIComponent(id), { method: 'DELETE' });
-        var data = await res.json();
-        if (res.ok && data.ok) {
-          showToast('Provider ' + id + ' removed');
-          loadProviders();
-          loadOverview();
-        } else {
-          showToast('Delete failed: ' + (data.error || 'Unknown error'), true);
-        }
-      } catch (err) {
-        showToast('Error: ' + err.message, true);
-      }
-    }
-
-    async function importAddonCandidate() {
-      var input = document.getElementById('import-url-input');
-      var btn = document.getElementById('btn-import-addon');
-      var fb = document.getElementById('import-feedback');
-      var url = input.value.trim();
-      if (!url) {
-        showToast('Please enter an addon manifest URL', true);
-        return;
-      }
-
-      btn.disabled = true;
-      btn.innerText = 'Probing & Benchmarking...';
-      fb.style.display = 'block';
-      fb.style.background = 'var(--cyan-dim)';
-      fb.style.color = 'var(--cyan)';
-      fb.style.border = '1px solid rgba(0, 242, 254, 0.3)';
-      fb.innerText = 'Connecting to ' + url + ' & running automated test pipeline...';
-
-      try {
-        var res = await fetch('/api/admin/providers/test-import', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ manifestUrl: url })
-        });
-        var data = await res.json();
-        if (res.ok && data.ok) {
-          fb.style.background = 'var(--emerald-dim)';
-          fb.style.color = 'var(--emerald)';
-          fb.style.border = '1px solid rgba(16, 185, 129, 0.3)';
-          fb.innerHTML = '<strong>Benchmark Passed!</strong><br>' +
-            'Name: ' + data.provider.name + '<br>' +
-            'Latency: ' + data.details.latencyMs + 'ms<br>' +
-            'Tracks Found: ' + data.details.trackCount + '<br>' +
-            'Verified Sample: ' + data.details.sampleTitle + '<br>' +
-            '<span style="color:#fff;">Provider has been added to the active racing loop!</span>';
-          input.value = '';
-          showToast('Addon successfully added to pool!');
-          loadOverview();
-        } else {
-          fb.style.background = 'var(--rose-dim)';
-          fb.style.color = 'var(--rose)';
-          fb.style.border = '1px solid rgba(244, 63, 94, 0.3)';
-          fb.innerHTML = '<strong>Benchmark Failed</strong><br>' + (data.error || 'Failed validation');
-        }
-      } catch (err) {
-        fb.style.background = 'var(--rose-dim)';
-        fb.style.color = 'var(--rose)';
-        fb.innerHTML = '<strong>Request Failed</strong>: ' + err.message;
-      } finally {
-        btn.disabled = false;
-        btn.innerText = 'Run Benchmark & Add';
-      }
-    }
-
-    var addonSearchTerm = '';
-    function handleAddonSearch(e) {
-      if (e.key === 'Enter') {
-        addonSearchTerm = e.target.value.trim();
-        loadAddons();
-      }
-    }
-
-    async function loadAddons() {
-      var tbody = document.getElementById('addons-table-body');
-      var searchInput = document.getElementById('addon-search-input');
-      var query = searchInput ? searchInput.value.trim() : '';
-
-      tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; color:var(--text-dim); padding:24px;">Loading endpoints...</td></tr>';
-      try {
-        var url = '/api/admin/addons?limit=50';
-        if (query) url += '&search=' + encodeURIComponent(query);
-        var res = await fetch(url);
-        if (res.status === 401) return checkAuth();
-        var data = await res.json();
-        if (!data.addons || data.addons.length === 0) {
-          tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; color:var(--text-dim); padding:24px;">No matching user addons found</td></tr>';
-          return;
-        }
-
-        tbody.innerHTML = data.addons.map(function(a) {
-          var isRevoked = a.is_revoked === true;
-          var statusBadge = isRevoked 
-            ? '<span class="badge badge-revoked">REVOKED</span>'
-            : '<span class="badge badge-active">ACTIVE</span>';
-
-          var actionBtn = isRevoked
-            ? '<button class="btn btn-success" style="padding:4px 10px; font-size:12px;" onclick="toggleAddonRevocation(\\'' + a.addon_slug + '\\', false)">Restore</button>'
-            : '<button class="btn btn-danger" style="padding:4px 10px; font-size:12px;" onclick="toggleAddonRevocation(\\'' + a.addon_slug + '\\', true)">Revoke</button>';
-
-          var fullUrl = window.location.origin + '/u/' + a.addon_slug + '/manifest.json';
-          var dateStr = a.created_at ? new Date(a.created_at).toLocaleDateString() : 'N/A';
-
-          return '<tr>' +
-            '<td>' + statusBadge + '</td>' +
-            '<td><strong style="color:#fff;">' + (a.email || 'Anonymous') + '</strong></td>' +
-            '<td><span class="url-chip" title="' + fullUrl + '">' + a.addon_slug + '</span> ' +
-              '<button onclick="navigator.clipboard.writeText(\\'' + fullUrl + '\\'); showToast(\\'URL copied!\\');" style="background:none; border:none; color:var(--cyan); cursor:pointer;" title="Copy URL">' +
-              '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg></button></td>' +
-            '<td><span style="color:var(--text-muted);">' + dateStr + '</span></td>' +
-            '<td>' + (a.daily_limit || 500) + ' tracks/day</td>' +
-            '<td>' + actionBtn + '</td>' +
-          '</tr>';
-        }).join('');
-      } catch (err) {
-        tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; color:var(--rose); padding:24px;">Error: ' + err.message + '</td></tr>';
-      }
-    }
-
-    async function toggleAddonRevocation(slug, isRevoked) {
-      try {
-        var res = await fetch('/api/admin/addon/revoke', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ slug: slug, isRevoked: isRevoked })
-        });
-        var data = await res.json();
-        if (res.ok && data.ok) {
-          showToast(slug + (isRevoked ? ' revoked' : ' restored'));
-          loadAddons();
-        } else {
-          showToast('Failed to update: ' + (data.error || 'Unknown error'), true);
-        }
-      } catch (err) {
-        showToast('Error: ' + err.message, true);
-      }
-    }
-
-    // Initialize
-    checkAuth().then(function(authed) {
-      if (authed) {
-        loadOverview();
-        loadProviders();
-      }
-    });
-  </script>
+<script>
+var currentSection = 'overview';
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c];});}
+async function api(url,opts){
+  var r=await fetch(url,Object.assign({credentials:'same-origin',headers:{'content-type':'application/json'}},opts||{}));
+  var d=await r.json().catch(function(){return {};});
+  if(r.status===401){document.getElementById('app-shell').style.display='none';document.getElementById('login-view').style.display='flex';throw new Error(d.error||'Unauthorized');}
+  if(!r.ok)throw new Error(d.error||('HTTP '+r.status));
+  return d;
+}
+window.doAdminLogin=async function(e){
+  e.preventDefault();
+  var errEl=document.getElementById('login-err');errEl.style.display='none';
+  try{
+    var d=await api('/api/admin/login',{method:'POST',body:JSON.stringify({username:document.getElementById('adm-user').value,password:document.getElementById('adm-pass').value})});
+    showConsole(d.admin);
+  }catch(ex){errEl.innerText=ex.message;errEl.style.display='block';}
+  return false;
+};
+window.doLogout=async function(all){
+  await api(all?'/api/admin/logout-all':'/api/admin/logout',{method:'POST',body:'{}'}).catch(function(){});
+  location.reload();
+};
+function showConsole(admin){
+  document.getElementById('login-view').style.display='none';
+  document.getElementById('app-shell').style.display='block';
+  document.getElementById('adm-badge').innerText=(admin.username||'admin')+' · '+(admin.role||'ADMIN');
+  nav(currentSection);
+}
+window.nav=function(sec){
+  currentSection=sec;
+  document.querySelectorAll('.section').forEach(function(s){s.classList.remove('active');});
+  document.querySelectorAll('.nav-item').forEach(function(n){n.classList.toggle('active',n.getAttribute('data-sec')===sec);});
+  var el=document.getElementById('sec-'+sec);if(el)el.classList.add('active');
+  var titles={overview:'Dashboard',users:'User Management',analytics:'Music Analytics',server:'Server Management',music:'Music Catalog',providers:'Provider Management',subscriptions:'Revenue & Subscriptions',feedback:'Feedback Center',config:'App Configuration',backups:'Backup Scheduler',admins:'Admins & Audit Logs'};
+  document.getElementById('page-title').innerText=titles[sec]||sec;
+  document.getElementById('sidebar').classList.remove('open');
+  refreshCurrent();
+};
+window.refreshCurrent=function(){
+  if(currentSection==='overview')loadOverview();
+  else if(currentSection==='users')loadUsers(0);
+  else if(currentSection==='analytics')loadAnalytics();
+  else if(currentSection==='server')loadServer();
+  else if(currentSection==='music')loadMusic();
+  else if(currentSection==='providers')loadProviders();
+  else if(currentSection==='subscriptions')loadSubscriptions();
+  else if(currentSection==='feedback')loadFeedback();
+  else if(currentSection==='config')loadConfig();
+  else if(currentSection==='backups')loadBackups();
+  else if(currentSection==='admins')loadAdmins();
+};
+function kpi(lbl,val,sub){return '<div class="panel"><div class="metric-lbl">'+esc(lbl)+'</div><div class="metric-val">'+esc(val)+'</div><div class="metric-sub">'+esc(sub)+'</div></div>';}
+async function loadOverview(){
+  var d=await api('/api/admin/overview');
+  document.getElementById('ov-kpis').innerHTML=
+    kpi('Total Users',d.users.totalUsers,'Active: '+d.users.activeUsers+' · Today: '+d.users.newUsersToday)+
+    kpi('Songs Played',d.plays.totalPlays,'Hours: '+d.plays.estimatedListeningHours+'h · Streams: '+d.plays.totalStreamsServed)+
+    kpi('Catalog & Addons',d.catalog.totalSongs,'Albums: '+d.catalog.totalAlbums+' · Artists: '+d.catalog.totalArtists)+
+    kpi('Providers & DB',d.activeProviders+'/'+d.providersCount,'DB: '+d.system.databaseStatus+' · RAM: '+d.system.memoryUsedMb+' MB');
+  var maxG=Math.max.apply(null,d.users.dailyGrowth.map(function(x){return x.count;}).concat([1]));
+  document.getElementById('ov-growth').innerHTML=d.users.dailyGrowth.map(function(g){
+    var h=Math.max(4,Math.round((g.count/maxG)*72));
+    return '<div class="bar-col"><div class="bar-fill" style="height:'+h+'px"></div><div style="font-size:10px;color:var(--muted);">'+esc(g.date.slice(5))+'</div></div>';
+  }).join('');
+  document.getElementById('ov-top-tracks').innerHTML=d.plays.topTracks.length?d.plays.topTracks.map(function(t,i){return '<div style="padding:6px 0;border-bottom:1px solid var(--border);">#'+(i+1)+' '+esc(t.title)+' — '+esc(t.artist)+' ('+t.plays+' plays)</div>';}).join(''):'No plays recorded yet.';
+  document.getElementById('ov-regs').innerHTML=d.users.recentRegistrations.length?d.users.recentRegistrations.map(function(u){return '<div style="padding:6px 0;border-bottom:1px solid var(--border);">'+esc(u.fullName)+' ('+esc(u.email)+')</div>';}).join(''):'No registered users yet.';
+  document.getElementById('ov-audit').innerHTML=(d.recentAuditLogs||[]).map(function(l){return '<div style="padding:5px 0;border-bottom:1px solid var(--border);"><b>'+esc(l.action)+'</b> by '+esc(l.adminUsername)+' · '+esc(l.createdAt.slice(0,19))+'</div>';}).join('')||'No admin activity yet.';
+}
+async function loadUsers(offset){
+  var q=encodeURIComponent(document.getElementById('u-search').value);
+  var st=encodeURIComponent(document.getElementById('u-status').value);
+  var df=encodeURIComponent(document.getElementById('u-date').value);
+  var d=await api('/api/admin/users?search='+q+'&status='+st+'&dateFrom='+df+'&limit=25&offset='+(offset||0));
+  document.getElementById('u-total').innerText='Total: '+d.total;
+  document.getElementById('u-tbody').innerHTML=d.users.map(function(u){
+    var nextSt=u.accountStatus==='suspended'?'reactivate':'suspend';
+    return '<tr><td><b>'+esc(u.fullName)+'</b><div style="font-size:11px;color:var(--muted);">'+esc(u.email)+'</div></td><td><span class="pill '+(u.accountStatus==='active'?'pill-ok':'pill-err')+'">'+esc(u.accountStatus)+'</span></td><td>'+esc(u.role)+'</td><td>'+u.activeSessions+'</td><td>'+u.streamsToday+'</td><td class="row"><button class="btn" onclick="userAction(\\''+esc(u.id)+'\\',\\''+nextSt+'\\')">'+nextSt+'</button><button class="btn btn-danger" onclick="revokeUserSess(\\''+esc(u.id)+'\\')">Revoke Sessions</button></td></tr>';
+  }).join('')||'<tr><td colspan="6">No users found</td></tr>';
+}
+window.userAction=async function(id,action){if(!confirm('Confirm '+action+'?'))return;await api('/api/admin/users/'+encodeURIComponent(id)+'/status',{method:'POST',body:JSON.stringify({action:action})});loadUsers(0);};
+window.revokeUserSess=async function(id){if(!confirm('Revoke all sessions?'))return;await api('/api/admin/users/'+encodeURIComponent(id)+'/revoke-sessions',{method:'POST',body:'{}'});loadUsers(0);};
+async function loadAnalytics(){
+  var tier=encodeURIComponent(document.getElementById('an-tier').value);
+  var q=encodeURIComponent(document.getElementById('an-q').value);
+  var d=await api('/api/admin/analytics?tier='+tier+'&q='+q);
+  document.getElementById('an-kpis').innerHTML=
+    kpi('Total Plays',d.totalPlays,'Unique: '+d.uniqueTracks)+
+    kpi('24-bit Hi-Res',d.qualityMix.hires_24bit,'Atmos: '+d.qualityMix.dolby_atmos)+
+    kpi('CD Lossless',d.qualityMix.lossless_16bit,'High 320: '+d.qualityMix.high_320)+
+    kpi('Playback Health',d.playbackStats.totalStreamsServed,'Failed: '+d.playbackStats.failedErrors);
+  document.getElementById('an-songs').innerHTML=d.topTracks.map(function(t,i){return '<div style="padding:6px 0;border-bottom:1px solid var(--border);">#'+(i+1)+' '+esc(t.title)+' ('+t.plays+')</div>';}).join('')||'No data';
+  document.getElementById('an-artists').innerHTML=d.topArtists.map(function(a){return '<div style="padding:6px 0;border-bottom:1px solid var(--border);">'+esc(a.name)+' ('+a.plays+' plays)</div>';}).join('')||'No data';
+}
+async function loadServer(){
+  var d=await api('/api/admin/server');
+  document.getElementById('srv-kpis').innerHTML=
+    kpi('Status',d.status,'Uptime: '+d.uptimeSeconds+'s')+
+    kpi('CPU Load',d.cpu.loadAvg1m,d.cpu.cores+' cores')+
+    kpi('RAM Used',d.memory.rssMb+' MB','Heap: '+d.memory.heapUsedMb+' MB')+
+    kpi('Database',d.database.status,d.runtime.nodeVersion);
+  document.getElementById('srv-diag').innerHTML=(d.errors||[]).map(function(e){return '<div style="padding:5px 0;border-bottom:1px solid var(--border);">['+e.statusCode+'] '+esc(e.route)+' — '+esc(e.message)+'</div>';}).join('')||'No server errors recorded.';
+}
+window.runHealthCheck=async function(){var d=await api('/api/admin/server/health-check',{method:'POST',body:'{}'});alert('Health check OK in '+d.latencyMs+'ms ('+d.activeProviders+' active providers)');loadServer();};
+async function loadMusic(){
+  var s=encodeURIComponent(document.getElementById('m-search').value);
+  var f=encodeURIComponent(document.getElementById('m-filter').value);
+  var d=await api('/api/admin/music?search='+s+'&filter='+f);
+  document.getElementById('m-stats').innerText='Total: '+d.stats.total+' · Missing: '+d.stats.missingMetadata+' · Duplicates: '+d.stats.duplicates;
+  document.getElementById('m-tbody').innerHTML=d.tracks.map(function(t){
+    return '<tr><td>'+esc(t.title)+'</td><td>'+esc(t.artist)+'</td><td>'+esc(t.album)+'</td><td>'+esc(t.provider)+'</td><td>'+esc(t.issues.join(', ')||'OK')+'</td><td class="row"><button class="btn" onclick="editTrack(\\''+esc(t.id)+'\\',\\''+esc(t.title)+'\\')">Edit</button><button class="btn btn-danger" onclick="delTrack(\\''+esc(t.id)+'\\')">Delete</button></td></tr>';
+  }).join('')||'<tr><td colspan="6">Catalog empty</td></tr>';
+}
+window.editTrack=async function(id,cur){var title=prompt('New title:',cur);if(!title)return;await api('/api/admin/music/'+encodeURIComponent(id),{method:'PATCH',body:JSON.stringify({title:title})});loadMusic();};
+window.delTrack=async function(id){if(!confirm('Delete track record?'))return;await api('/api/admin/music/'+encodeURIComponent(id),{method:'DELETE'});loadMusic();};
+async function loadProviders(){
+  var d=await api('/api/admin/providers');
+  document.getElementById('p-tbody').innerHTML=d.providers.map(function(p){
+    return '<tr><td><b>'+esc(p.name)+'</b><div style="font-size:11px;color:var(--muted);">'+esc(p.id)+'</div></td><td>'+esc(p.type)+'</td><td><span class="pill '+(p.enabled?'pill-ok':'pill-warn')+'">'+(p.enabled?'Enabled':'Standby')+'</span></td><td>'+p.priority+'</td><td>'+(p.latency?p.latency+'ms':'—')+'</td><td class="row"><button class="btn" onclick="toggleProv(\\''+esc(p.id)+'\\','+(!p.enabled)+')">'+(p.enabled?'Disable':'Enable')+'</button><button class="btn" onclick="testProv(\\''+esc(p.id)+'\\')">Test</button></td></tr>';
+  }).join('');
+}
+window.toggleProv=async function(id,en){await api('/api/admin/providers/toggle',{method:'POST',body:JSON.stringify({id:id,enabled:en})});loadProviders();};
+window.testProv=async function(id){var d=await api('/api/admin/providers/'+encodeURIComponent(id)+'/test',{method:'POST',body:'{}'});alert(d.ok?'OK ('+d.latencyMs+'ms, '+d.trackCount+' tracks)':'Failed: '+d.error);loadProviders();};
+window.importProvider=async function(){var u=document.getElementById('p-import-url').value;if(!u)return;await api('/api/admin/providers/test-import',{method:'POST',body:JSON.stringify({manifestUrl:u})});document.getElementById('p-import-url').value='';loadProviders();};
+async function loadSubscriptions(){
+  var d=await api('/api/admin/subscriptions');
+  document.getElementById('sub-banner').innerHTML='<b>Payment Gateway Status:</b> '+esc(d.statusMessage);
+  document.getElementById('sub-kpis').innerHTML=
+    kpi('Total Subscriptions',d.totalSubscriptions,'Active: '+d.activeSubscriptions)+
+    kpi('Expired / Cancelled',d.expiredSubscriptions,'Cancelled: '+d.cancelledSubscriptions)+
+    kpi('Monthly Revenue','$'+(d.monthlyRevenueCents/100).toFixed(2),'Gateway: '+(d.paymentGatewayConfigured?'Connected':'Not Configured'))+
+    kpi('Renewal Rate',d.renewalRatePercent+'%','Failed payments: '+d.paymentFailedCount);
+}
+async function loadFeedback(){
+  var s=encodeURIComponent(document.getElementById('fb-search').value);
+  var st=encodeURIComponent(document.getElementById('fb-status').value);
+  var d=await api('/api/admin/feedback?search='+s+'&status='+st);
+  document.getElementById('fb-tbody').innerHTML=d.tickets.map(function(t){
+    return '<tr><td><b>'+esc(t.subject)+'</b><div style="font-size:11px;color:var(--muted);">'+esc(t.message.slice(0,60))+'</div></td><td>'+esc(t.userEmail)+'</td><td>'+esc(t.category)+'</td><td>'+esc(t.status)+'</td><td>'+esc(t.assignedTo||'Unassigned')+'</td><td><button class="btn" onclick="resolveFb(\\''+esc(t.id)+'\\')">Resolve</button></td></tr>';
+  }).join('')||'<tr><td colspan="6">No tickets</td></tr>';
+}
+window.resolveFb=async function(id){var note=prompt('Resolution response:');if(note===null)return;await api('/api/admin/feedback/'+encodeURIComponent(id),{method:'PATCH',body:JSON.stringify({status:'Resolved',responseText:note})});loadFeedback();};
+async function loadConfig(){
+  var d=await api('/api/admin/config');
+  var c=d.active.config;
+  document.getElementById('cfg-title').value=c.featuredTitle||'';
+  document.getElementById('cfg-ann').value=c.announcementText||'';
+  document.getElementById('cfg-minver').value=c.minSupportedAppVersion||'1.9.1';
+  document.getElementById('cfg-maint').checked=Boolean(c.maintenanceMode);
+  document.getElementById('cfg-ann-vis').checked=Boolean(c.announcementVisible);
+  document.getElementById('cfg-search').checked=c.searchEnabled!==false;
+  document.getElementById('cfg-versions').innerHTML=d.versions.map(function(v){
+    return '<div style="padding:8px 0;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;"><div><b>v'+v.version+'</b> '+(v.isActive?'<span class="pill pill-ok">Active</span>':'')+'<div style="font-size:11px;color:var(--muted);">'+esc(v.comment)+' · '+esc(v.publishedBy)+'</div></div>'+(v.isActive?'':'<button class="btn" onclick="rbConfig('+v.version+')">Rollback</button>')+'</div>';
+  }).join('');
+}
+window.publishConfig=async function(){
+  if(!confirm('Publish new remote configuration?'))return;
+  await api('/api/admin/config',{method:'POST',body:JSON.stringify({comment:document.getElementById('cfg-comment').value,config:{featuredTitle:document.getElementById('cfg-title').value,announcementText:document.getElementById('cfg-ann').value,minSupportedAppVersion:document.getElementById('cfg-minver').value,maintenanceMode:document.getElementById('cfg-maint').checked,announcementVisible:document.getElementById('cfg-ann-vis').checked,searchEnabled:document.getElementById('cfg-search').checked}})});
+  loadConfig();
+};
+window.rbConfig=async function(v){if(!confirm('Rollback to v'+v+'?'))return;await api('/api/admin/config/rollback/'+v,{method:'POST',body:'{}'});loadConfig();};
+async function loadBackups(){
+  var d=await api('/api/admin/backups');
+  document.getElementById('bkp-freq').value=d.schedule.frequency;
+  document.getElementById('bkp-ret').value=d.schedule.retentionCount;
+  document.getElementById('bkp-tbody').innerHTML=d.backups.map(function(b){
+    return '<tr><td>'+esc(b.id)+'</td><td>'+esc(b.scheduleType)+'</td><td><span class="pill pill-ok">'+esc(b.status)+'</span></td><td>'+b.sizeBytes+' B</td><td style="font-family:var(--mono);font-size:11px;">'+esc(b.checksumSha256.slice(0,14))+'...</td><td class="row"><button class="btn" onclick="verifyBkp(\\''+esc(b.id)+'\\')">Verify</button><button class="btn btn-danger" onclick="restoreBkp(\\''+esc(b.id)+'\\')">Restore</button></td></tr>';
+  }).join('')||'<tr><td colspan="6">No backups yet</td></tr>';
+}
+window.createBackup=async function(){await api('/api/admin/backups',{method:'POST',body:JSON.stringify({scheduleType:'manual'})});loadBackups();};
+window.saveBackupSchedule=async function(){await api('/api/admin/backups/schedule',{method:'POST',body:JSON.stringify({frequency:document.getElementById('bkp-freq').value,retentionCount:Number(document.getElementById('bkp-ret').value)})});loadBackups();};
+window.verifyBkp=async function(id){var d=await api('/api/admin/backups/'+encodeURIComponent(id)+'/verify',{method:'POST',body:'{}'});alert(d.checksumMatch?'Integrity verified (SHA-256 match)':'Checksum mismatch!');loadBackups();};
+window.restoreBkp=async function(id){if(!confirm('Confirm restoring backup '+id+'?'))return;await api('/api/admin/backups/'+encodeURIComponent(id)+'/restore',{method:'POST',body:JSON.stringify({confirm:true})});alert('Backup restored');loadBackups();};
+async function loadAdmins(){
+  var aud=await api('/api/admin/audit-logs?limit=40');
+  document.getElementById('aud-list').innerHTML=aud.logs.map(function(l){return '<div style="padding:6px 0;border-bottom:1px solid var(--border);"><b>'+esc(l.action)+'</b> ('+esc(l.adminUsername)+') · '+esc(l.detail||'')+'</div>';}).join('')||'No logs';
+  try{
+    var d=await api('/api/admin/admins');
+    document.getElementById('adm-list').innerHTML=d.admins.map(function(a){return '<div style="padding:6px 0;border-bottom:1px solid var(--border);">'+esc(a.username)+' · <span class="pill pill-muted">'+esc(a.role)+'</span></div>';}).join('');
+  }catch(_e){document.getElementById('adm-list').innerText='SUPER_ADMIN required to view admin list.';}
+}
+window.createAdminUser=async function(){
+  await api('/api/admin/admins',{method:'POST',body:JSON.stringify({username:document.getElementById('na-user').value,email:document.getElementById('na-email').value,password:document.getElementById('na-pass').value,role:document.getElementById('na-role').value})});
+  loadAdmins();
+};
+api('/api/admin/me').then(function(d){showConsole(d.admin);}).catch(function(){});
+</script>
 </body>
 </html>`;
 }
