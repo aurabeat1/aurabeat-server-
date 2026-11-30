@@ -305,7 +305,7 @@ export class AddonDatabase {
       email: normalizedEmail,
       addon_slug: baseSlug,
       device_fingerprint: params.deviceFingerprint,
-      daily_limit: 300,
+      daily_limit: 500,
       is_revoked: false,
       created_at: new Date().toISOString(),
     };
@@ -346,7 +346,7 @@ export class AddonDatabase {
     const nextUtc = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1));
 
     const addon = await this.getAddonBySlug(slug);
-    const maxStreams = addon?.daily_limit ?? 300;
+    const maxStreams = addon?.daily_limit ?? 500;
     const isRevoked = addon?.is_revoked ?? false;
 
     if (this.isSupabaseAvailable()) {

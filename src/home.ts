@@ -1109,7 +1109,7 @@ body {
         <div class="quota-dashboard-grid">
           <div class="quota-card">
             <div class="quota-title">Daily Streaming Allowance</div>
-            <div class="quota-value" id="quota-val">250 <span style="font-size:14px; color:var(--text-muted);">/ 250</span></div>
+            <div class="quota-value" id="quota-val">500 <span style="font-size:14px; color:var(--text-muted);">/ 500</span></div>
             <div class="quota-bar-bg">
               <div class="quota-bar-fill" id="quota-bar" style="width:100%;"></div>
             </div>

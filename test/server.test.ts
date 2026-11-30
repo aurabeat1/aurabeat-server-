@@ -209,7 +209,7 @@ test('POST /api/user/claim-addon enforces anti-sybil and sets __rz_tracker cooki
   assert.equal(quotaRes.statusCode, 200);
   const quotaData = JSON.parse(quotaRes.payload);
   assert.equal(quotaData.ok, true);
-  assert.equal(quotaData.quota.maxStreams, 300);
+  assert.equal(quotaData.quota.maxStreams, 500);
   assert.equal(quotaData.quota.maxDevices, 2);
   assert.equal(quotaData.quota.maxIps, 15);
 });
