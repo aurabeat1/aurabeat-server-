@@ -72,7 +72,8 @@ export class TidalProvider implements QobuzProvider {
     if (!/^[A-Za-z0-9_-]+$/.test(cleanId)) return null;
 
     const normAtmos = atmos.trim().toLowerCase();
-    const tryAtmos = normAtmos === 'true';
+    const requireAtmos = normAtmos === 'true';
+    const preferAtmos = requireAtmos || (normAtmos !== 'false' && quality === 'LOSSLESS');
     const endpoints = [
       `tracks/${encodeURIComponent(cleanId)}/playbackinfopostpaywall`,
       `tracks/${encodeURIComponent(cleanId)}/playbackinfo`,
@@ -80,7 +81,7 @@ export class TidalProvider implements QobuzProvider {
 
     let lastError: unknown;
 
-    if (tryAtmos) {
+    if (preferAtmos) {
       for (const ep of endpoints) {
         for (const tidalQuality of ATMOS_QUALITIES) {
           try {
@@ -100,7 +101,7 @@ export class TidalProvider implements QobuzProvider {
           }
         }
       }
-      return null;
+      if (requireAtmos) return null;
     }
 
     const plan = QUALITY_PLANS[quality] ?? QUALITY_PLANS.LOSSLESS;

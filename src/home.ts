@@ -1829,7 +1829,7 @@ ${AUTH_UI_HTML}
     var list = document.getElementById('tracks-results-list');
     if (list) list.innerHTML = '';
 
-    fetch('/search?q=' + encodeURIComponent(query) + '&quality=LOSSLESS')
+    fetch('/search?q=' + encodeURIComponent(query) + '&quality=max&atmos=auto')
       .then(function(res) { return res.json(); })
       .then(function(data) {
         searchCache = data.tracks || [];

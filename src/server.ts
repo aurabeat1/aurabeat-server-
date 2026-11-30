@@ -1248,12 +1248,19 @@ function registerAddon(
 
   app.get(route('/manifest.json'), async (_request, reply) => reply.header('Cache-Control', 'public, max-age=3600, s-maxage=86400').send({
     ...manifest, resources: ['search', 'stream'], allowDownloads: 0,
-    settings: [{ key: 'quality', type: 'select', default: 'max', options: [
-      { label: 'Hi-Res & Dolby Atmos (24-bit / 192 kHz FLAC)', value: 'max' },
-      { label: 'CD Lossless (16-bit / 44.1 kHz FLAC)', value: 'lossless' },
-      { label: 'High Fidelity (320 kbps AAC / MP3)', value: 'high' },
-      { label: 'Data Saver (96–128 kbps)', value: 'low' },
-    ] }],
+    settings: [
+      { key: 'quality', type: 'select', default: 'max', options: [
+        { label: 'Hi-Res & Dolby Atmos (24-bit / 192 kHz FLAC)', value: 'max' },
+        { label: 'CD Lossless (16-bit / 44.1 kHz FLAC)', value: 'lossless' },
+        { label: 'High Fidelity (320 kbps AAC / MP3)', value: 'high' },
+        { label: 'Data Saver (96–128 kbps)', value: 'low' },
+      ] },
+      { key: 'atmos', type: 'select', default: 'auto', options: [
+        { label: 'Prefer Dolby Atmos (Auto)', value: 'auto' },
+        { label: 'Dolby Atmos Only', value: 'true' },
+        { label: 'Stereo Lossless Only', value: 'false' },
+      ] },
+    ],
   }));
 
   app.get<{ Querystring: { q?: string; quality?: string; atmos?: string } }>(route('/search'), async (request, reply) => {
