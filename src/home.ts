@@ -1530,7 +1530,7 @@ ${AUTH_UI_HTML}
                 '<span class="node-name">' + escapeHtml(s.name) + '</span>' +
                 '<span class="node-status-tag"' + tagStyle + '>' + tagLabel + '</span>' +
               '</div>' +
-              '<div style="font-size:12px; color:var(--text-muted); font-family:\'JetBrains Mono\',monospace;">Route: ' + escapeHtml(s.route) + ' &middot; ' + escapeHtml(s.quality) + atmosBadge + '</div>' +
+              '<div style="font-size:12px; color:var(--text-muted); font-family:JetBrains Mono,monospace;">Route: ' + escapeHtml(s.route) + ' &middot; ' + escapeHtml(s.quality) + atmosBadge + '</div>' +
               (includePing ? '<div style="font-size:12px; color:#34d399; font-weight:700;">Ping: ' + escapeHtml(pingVal) + '</div>' : '') +
             '</div>';
           }).join('');

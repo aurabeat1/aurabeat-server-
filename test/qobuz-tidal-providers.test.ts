@@ -301,4 +301,9 @@ test('GET / dashboard HTML includes provider list with Tidal Direct API', async 
   assert.match(res.payload, /id="dashboard-node-list"/);
   assert.match(res.payload, /Tidal Direct API/);
   assert.match(res.payload, /Qobuz Direct API/);
+  const scripts = [...res.payload.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+  assert.ok(scripts.length > 0);
+  for (const match of scripts) {
+    assert.doesNotThrow(() => new Function(match[1]));
+  }
 });
