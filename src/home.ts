@@ -1694,6 +1694,7 @@ ${AUTH_UI_HTML}
       }
     } catch (_e) {}
   };
+  if (typeof window.fetchPlays === 'function') window.fetchPlays();
 
   // --- Auth & Modals ---
   window.openAuthModal = function() {

@@ -1363,6 +1363,8 @@ function registerAddon(
       throw notFound('Dolby Atmos passthrough is disabled on this server');
     }
 
+    playLedger.recordPlay({ upstreamId, provider: resolvedSourceId, stream, clientIp: getClientIp(request) });
+
     const effectiveMaxBytes = Math.min(clampMetadataBytes(config.audioMaxMetadataSize), 262_144);
 
     try {
