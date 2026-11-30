@@ -35,6 +35,7 @@ export interface RecentPlayEntry {
 }
 
 export interface PlaysSnapshot {
+  tier: PlayQualityTier | 'all';
   totalPlays: number;
   uniqueTracks: number;
   qualityMix: Record<PlayQualityTier, number>;
@@ -167,8 +168,16 @@ export class PlayLedger {
     }
   }
 
-  snapshot(limit = 25): PlaysSnapshot {
+  snapshot(limit = 25, tier?: string, query?: string): PlaysSnapshot {
+    const validTiers = new Set<PlayQualityTier>(['dolby_atmos', 'hires_24bit', 'lossless_16bit', 'high_320']);
+    const normalizedTier = tier && validTiers.has(tier as PlayQualityTier) ? (tier as PlayQualityTier) : 'all';
+    const q = (query ?? '').trim().toLowerCase();
+
+    const matchesQuery = (title: string, artist: string, album: string): boolean =>
+      !q || title.toLowerCase().includes(q) || artist.toLowerCase().includes(q) || album.toLowerCase().includes(q);
+
     const topTracks = [...this.tracks.values()]
+      .filter(t => (normalizedTier === 'all' || (t.quality[normalizedTier] ?? 0) > 0) && matchesQuery(t.title, t.artist, t.album))
       .sort((a, b) => (b.plays - a.plays) || (b.listeners.size - a.listeners.size) || (a.firstSeen - b.firstSeen))
       .slice(0, limit)
       .map(t => ({
@@ -177,18 +186,23 @@ export class PlayLedger {
         artist: t.artist,
         album: t.album,
         artwork: t.artwork,
-        plays: t.plays,
+        plays: normalizedTier === 'all' ? t.plays : (t.quality[normalizedTier] ?? 0),
         listeners: t.listeners.size,
         quality: t.quality,
         lastSeen: t.lastSeen * 1000,
       }));
 
+    const recent = this.recent
+      .filter(r => (normalizedTier === 'all' || r.qualityTier === normalizedTier) && matchesQuery(r.title, r.artist, r.album))
+      .slice(0, limit);
+
     return {
+      tier: normalizedTier,
       totalPlays: this.totalPlays,
       uniqueTracks: this.tracks.size,
       qualityMix: { ...this.qualityMix },
       topTracks,
-      recent: this.recent.slice(0, limit),
+      recent,
     };
   }
 

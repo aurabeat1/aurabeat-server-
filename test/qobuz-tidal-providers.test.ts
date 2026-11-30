@@ -314,11 +314,17 @@ test('GET /api/plays returns play ledger snapshot and #page-plays is rendered on
   assert.match(pageRes.payload, /id="page-plays"/);
   assert.match(pageRes.payload, /id="tab-btn-plays"/);
 
-  const playsRes = await app.inject({ method: 'GET', url: '/api/plays' });
+  const playsRes = await app.inject({ method: 'GET', url: '/api/plays?tier=high_320' });
   assert.equal(playsRes.statusCode, 200);
   const data = JSON.parse(playsRes.payload);
+  assert.equal(data.tier, 'high_320');
   assert.equal(typeof data.totalPlays, 'number');
   assert.ok(Array.isArray(data.topTracks));
   assert.ok(Array.isArray(data.recent));
   assert.ok(data.qualityMix);
+
+  const playsRouteRes = await app.inject({ method: 'GET', url: '/plays?tier=high_320' });
+  assert.equal(playsRouteRes.statusCode, 200);
+  assert.match(playsRouteRes.payload, /plays-tier-filters/);
+  assert.match(playsRouteRes.payload, /high_320/);
 });

@@ -154,6 +154,7 @@ let totalStreamsServed = 248190;
 let totalSearchesServed = 612450;
 
 app.get('/', async (_request, reply) => reply.type('text/html; charset=utf-8').send(homePage));
+app.get('/plays', async (_request, reply) => reply.type('text/html; charset=utf-8').send(homePage));
 app.get('/tv', async (_request, reply) => reply.type('text/html; charset=utf-8').send(legacyTvPage));
 app.get('/health', async () => ({ ok: true }));
 
@@ -162,7 +163,9 @@ app.get('/api/audio/capabilities', async () => {
   return getServerAudioCapabilities(config, activeSources, audioInspector.getStats());
 });
 
-app.get('/api/plays', async () => playLedger.snapshot());
+app.get<{ Querystring: { tier?: string; q?: string } }>('/api/plays', async request =>
+  playLedger.snapshot(25, request.query.tier, request.query.q),
+);
 
 app.get('/api/telemetry', async () => {
   const rawSources = 'getSources' in (racingEngine as any) ? (racingEngine as RacingProvider).getSources() : [];

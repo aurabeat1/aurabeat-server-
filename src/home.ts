@@ -1290,6 +1290,13 @@ ${AUTH_UI_STYLES}
       <div class="page-head">
         <h2>What&rsquo;s Playing</h2>
         <p>Live anonymous play ledger: ranked top tracks, quality mix, and recent streams updated every 10 seconds.</p>
+        <div class="action-chips-row" id="plays-tier-filters" style="margin-top:14px;">
+          <button type="button" class="chip-btn" data-tier="all" onclick="setPlaysTier('all')">All Tiers</button>
+          <button type="button" class="chip-btn" data-tier="dolby_atmos" onclick="setPlaysTier('dolby_atmos')">Dolby Atmos</button>
+          <button type="button" class="chip-btn" data-tier="hires_24bit" onclick="setPlaysTier('hires_24bit')">24-bit Hi-Res</button>
+          <button type="button" class="chip-btn" data-tier="lossless_16bit" onclick="setPlaysTier('lossless_16bit')">CD Lossless</button>
+          <button type="button" class="chip-btn" data-tier="high_320" onclick="setPlaysTier('high_320')">High 320 kbps</button>
+        </div>
       </div>
 
       <div class="curiosity-grid-4">
@@ -1447,9 +1454,11 @@ ${AUTH_UI_HTML}
     }
   };
 
-  // Restore page from URL hash
+  // Restore page from URL path or hash
   var initialHash = window.location.hash.replace('#', '');
-  if (['home', 'dashboard', 'curiosity', 'explorer', 'plays'].indexOf(initialHash) !== -1) {
+  if (window.location.pathname === '/plays') {
+    switchPage('plays');
+  } else if (['home', 'dashboard', 'curiosity', 'explorer', 'plays'].indexOf(initialHash) !== -1) {
     switchPage(initialHash);
   }
 
@@ -1641,14 +1650,32 @@ ${AUTH_UI_HTML}
     if (currentPage === 'plays' && typeof window.fetchPlays === 'function') window.fetchPlays();
   }, 10000);
 
+  var activePlaysTier = (new URLSearchParams(window.location.search).get('tier') || 'all').trim();
+  window.setPlaysTier = function(tier) {
+    activePlaysTier = tier || 'all';
+    if (window.history && window.history.replaceState) {
+      var nextUrl = activePlaysTier === 'all' ? '/plays' : '/plays?tier=' + encodeURIComponent(activePlaysTier);
+      window.history.replaceState(null, '', nextUrl);
+    }
+    window.fetchPlays();
+  };
+
   window.fetchPlays = async function() {
     var esc = function(v) {
       return String(v || '').replace(/[&<>"']/g, function(ch) {
         return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch] || ch;
       });
     };
+    var pills = document.querySelectorAll('#plays-tier-filters [data-tier]');
+    pills.forEach(function(btn) {
+      var isMatch = btn.getAttribute('data-tier') === activePlaysTier;
+      btn.style.borderColor = isMatch ? 'rgba(255,255,255,0.6)' : '';
+      btn.style.color = isMatch ? '#fff' : '';
+      btn.style.background = isMatch ? 'rgba(255,255,255,0.12)' : '';
+    });
     try {
-      var res = await fetch('/api/plays');
+      var qs = activePlaysTier && activePlaysTier !== 'all' ? '?tier=' + encodeURIComponent(activePlaysTier) : '';
+      var res = await fetch('/api/plays' + qs);
       var data = await res.json();
       var tot = document.getElementById('plays-total-count');
       var uniq = document.getElementById('plays-unique-count');
