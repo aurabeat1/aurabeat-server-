@@ -250,7 +250,7 @@ export class AudioInspector {
       }
 
       const prefixBytes = await readBoundedPrefix(response.body, maxBytes, () => controller.abort());
-      const result = this.inspectBuffer(prefixBytes, {
+      let result = this.inspectBuffer(prefixBytes, {
         contentType,
         contentLength,
         acceptRanges,
@@ -260,6 +260,43 @@ export class AudioInspector {
         upstreamHints: options.upstreamHints,
         extraWarnings,
       });
+
+      // Follow HLS/DASH manifest one hop to inspect actual init/media segment bytes for E-AC-3 JOC / dec3
+      if (
+        (result.metadata.container === 'dash' || result.metadata.container === 'hls') &&
+        !result.metadata.encrypted &&
+        !result.metadata.atmosVerified
+      ) {
+        const manifestText = Buffer.from(prefixBytes).toString('utf8');
+        const segUrl = await resolveManifestSegmentUrl(options.url, result.metadata.container, manifestText, fetcher, controller.signal);
+        if (segUrl && validateUpstreamStreamUrl(segUrl).valid) {
+          try {
+            const segResp = await fetcher(segUrl, {
+              headers: { ...baseHeaders, Range: `bytes=0-${maxBytes - 1}` },
+              signal: controller.signal,
+            });
+            if (segResp.ok || segResp.status === 206) {
+              const segBytes = await readBoundedPrefix(segResp.body, maxBytes, () => controller.abort());
+              if (segBytes.length > 0) {
+                result = this.inspectBuffer(segBytes, {
+                  contentType: segResp.headers.get('content-type') ?? contentType,
+                  contentLength: parseValidContentLength(segResp.headers.get('content-length')),
+                  acceptRanges: segResp.status === 206,
+                  upstreamStatus: segResp.status,
+                  atmosDetectionEnabled: options.atmosDetectionEnabled,
+                  passthroughEnabled: options.passthroughEnabled,
+                  upstreamHints: options.upstreamHints,
+                  extraWarnings,
+                });
+              }
+            } else {
+              await segResp.body?.cancel().catch(() => {});
+            }
+          } catch {
+            // Keep manifest-level inspection result if segment probe fails
+          }
+        }
+      }
 
       if (result.bytesInspected > 0) {
         this.cache.set(cacheKey, result);
@@ -323,4 +360,50 @@ async function readBoundedPrefix(
     offset += chunk.byteLength;
   }
   return out;
+}
+
+async function resolveManifestSegmentUrl(
+  manifestUrl: string,
+  container: 'hls' | 'dash',
+  text: string,
+  fetcher: typeof fetch,
+  signal: AbortSignal,
+): Promise<string | undefined> {
+  try {
+    if (container === 'dash') {
+      const topBaseMatch = /<BaseURL>([^<]+)<\/BaseURL>/i.exec(text);
+      const baseOrigin = topBaseMatch ? new URL(topBaseMatch[1].trim(), manifestUrl).toString() : manifestUrl;
+      const ec3Section = /codecs\s*=\s*["'][^"']*ec[-+]3[^"']*["'][\s\S]{0,600}/i.exec(text)?.[0] ?? text;
+      const repBase = /<BaseURL>([^<]+)<\/BaseURL>/i.exec(ec3Section);
+      if (repBase) return new URL(repBase[1].trim(), baseOrigin).toString();
+      const segInit = /<SegmentTemplate[^>]*initialization\s*=\s*["']([^"']+)["']/i.exec(ec3Section);
+      if (segInit) return new URL(segInit[1].trim(), baseOrigin).toString();
+      return undefined;
+    }
+
+    const audioUriMatch =
+      /#EXT-X-MEDIA:[^\n]*TYPE=AUDIO[^\n]*(?:e-ac-3|eac3|atmos|joc)[^\n]*URI="([^"]+)"/i.exec(text) ??
+      /#EXT-X-MEDIA:[^\n]*TYPE=AUDIO[^\n]*URI="([^"]+)"/i.exec(text);
+    const targetUrl = audioUriMatch ? new URL(audioUriMatch[1].trim(), manifestUrl).toString() : undefined;
+
+    if (targetUrl && targetUrl.toLowerCase().includes('.m3u8')) {
+      const subResp = await fetcher(targetUrl, { signal });
+      if (!subResp.ok) {
+        await subResp.body?.cancel().catch(() => {});
+        return undefined;
+      }
+      const subText = await subResp.text();
+      const mapMatch = /#EXT-X-MAP:[^\n]*URI="([^"]+)"/i.exec(subText);
+      if (mapMatch) return new URL(mapMatch[1].trim(), targetUrl).toString();
+      const segLine = subText.split(/\r?\n/).find(l => l.trim() && !l.trim().startsWith('#'));
+      return segLine ? new URL(segLine.trim(), targetUrl).toString() : undefined;
+    }
+
+    const mapMatch = /#EXT-X-MAP:[^\n]*URI="([^"]+)"/i.exec(text);
+    if (mapMatch) return new URL(mapMatch[1].trim(), manifestUrl).toString();
+    const firstSeg = text.split(/\r?\n/).find(l => l.trim() && !l.trim().startsWith('#'));
+    return firstSeg ? new URL(firstSeg.trim(), manifestUrl).toString() : undefined;
+  } catch {
+    return undefined;
+  }
 }
