@@ -39,6 +39,7 @@ export interface PlaysSnapshot {
   totalPlays: number;
   uniqueTracks: number;
   qualityMix: Record<PlayQualityTier, number>;
+  byProvider: Record<string, number>;
   topTracks: TrackPlaySummary[];
   recent: RecentPlayEntry[];
 }
@@ -74,6 +75,7 @@ export class PlayLedger {
   private readonly tracks = new Map<string, InternalTrackRecord>();
   private readonly recent: RecentPlayEntry[] = [];
   private totalPlays = 0;
+  private readonly playsByProvider = new Map<string, number>();
   private readonly qualityMix: Record<PlayQualityTier, number> = {
     dolby_atmos: 0,
     hires_24bit: 0,
@@ -112,6 +114,7 @@ export class PlayLedger {
 
     this.totalPlays += 1;
     this.qualityMix[tier] += 1;
+    this.playsByProvider.set(input.provider, (this.playsByProvider.get(input.provider) ?? 0) + 1);
 
     const title = meta?.title ?? `Track ${input.upstreamId.split(':').pop() ?? input.upstreamId}`;
     const artist = meta?.artist ?? input.provider;
@@ -201,6 +204,7 @@ export class PlayLedger {
       totalPlays: this.totalPlays,
       uniqueTracks: this.tracks.size,
       qualityMix: { ...this.qualityMix },
+      byProvider: Object.fromEntries(this.playsByProvider.entries()),
       topTracks,
       recent,
     };
