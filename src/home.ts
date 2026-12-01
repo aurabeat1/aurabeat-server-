@@ -1608,19 +1608,23 @@ ${AUTH_UI_HTML}
           });
         };
         var renderSourceCards = function(includePing) {
-          return data.sources.map(function(s) {
+          var rank = function(st) { return st === 'operational' ? 0 : st === 'unconfigured' ? 1 : 2; };
+          var ordered = data.sources.slice().sort(function(a, b) { return rank(a.status) - rank(b.status); });
+          return ordered.map(function(s) {
             var isUp = s.status === 'operational';
             var isUnconfigured = s.status === 'unconfigured';
             var tagStyle = isUp ? '' : isUnconfigured ? ' style="background:rgba(245,158,11,0.16); color:#fbbf24;"' : ' style="background:rgba(148,163,184,0.16); color:var(--text-muted);"';
             var tagLabel = isUp ? 'Operational' : isUnconfigured ? 'Auth / Setup Required' : 'Standby';
             var pingVal = (typeof s.latency === 'number' ? s.latency : (elapsed + 220)) + ' ms';
             var atmosBadge = s.atmosSelectionSupported ? ' &middot; Dolby Atmos' : '';
+            var hintLine = (!isUp && s.setupHint) ? '<div style="font-size:11px; color:#94a3b8; margin-top:4px; font-family:JetBrains Mono,monospace;">' + escapeHtml(s.setupHint) + '</div>' : '';
             return '<div class="node-item-box">' +
               '<div class="node-item-header">' +
                 '<span class="node-name">' + escapeHtml(s.name) + '</span>' +
                 '<span class="node-status-tag"' + tagStyle + '>' + tagLabel + '</span>' +
               '</div>' +
               '<div style="font-size:12px; color:var(--text-muted); font-family:JetBrains Mono,monospace;">Route: ' + escapeHtml(s.route) + ' &middot; ' + escapeHtml(s.quality) + atmosBadge + '</div>' +
+              hintLine +
               (includePing ? '<div style="font-size:12px; color:#34d399; font-weight:700;">Ping: ' + escapeHtml(pingVal) + '</div>' : '') +
             '</div>';
           }).join('');

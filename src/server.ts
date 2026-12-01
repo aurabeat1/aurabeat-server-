@@ -192,6 +192,23 @@ app.get('/api/telemetry', async () => {
     latency: s.lastLatencyMs ?? (s.id === 'monochrome' ? 310 : 380),
   }));
   const seenIds = new Set(racingMapped.map(s => s.id));
+  const SETUP_HINTS: Record<string, string> = {
+    qobuz: 'Set QOBUZ_APP_SECRET + QOBUZ_USER_AUTH_TOKEN',
+    tidal: 'Set TIDAL_ACCESS_TOKEN (or TIDAL_REFRESH_TOKEN + TIDAL_CLIENT_SECRET)',
+    jamendo: 'Set JAMENDO_CLIENT_ID',
+    freesound: 'Set FREESOUND_API_KEY',
+    'podcast-index': 'Set PODCAST_INDEX_API_KEY + PODCAST_INDEX_API_SECRET',
+    europeana: 'Set EUROPEANA_API_KEY',
+    soundcloud: 'Set SOUNDCLOUD_CLIENT_ID',
+    jellyfin: 'Set JELLYFIN_BASE_URL + JELLYFIN_API_KEY',
+    emby: 'Set EMBY_BASE_URL + EMBY_API_KEY',
+    plex: 'Set PLEX_BASE_URL + PLEX_TOKEN',
+    opensubsonic: 'Set SUBSONIC_BASE_URL + SUBSONIC_USERNAME + SUBSONIC_PASSWORD',
+    invidious: 'Set PROVIDER_INVIDIOUS_ENABLED=true (+ INVIDIOUS_BASE_URL)',
+    piped: 'Set PROVIDER_PIPED_ENABLED=true (+ PIPED_BASE_URL)',
+    funkwhale: 'Set PROVIDER_FUNKWHALE_ENABLED=true (+ FUNKWHALE_BASE_URL)',
+    'atmos-test-vectors': 'Set PROVIDER_ATMOS_TEST_VECTORS_ENABLED=true (diagnostic)',
+  };
   const catalogMapped = catalogProviders
     .filter(c => !seenIds.has(c.id))
     .map(c => ({
@@ -206,9 +223,10 @@ app.get('/api/telemetry', async () => {
         'Standard Audio',
       atmosSelectionSupported: c.capabilities.eac3Support === 'joc',
       forwardsAtmosQuery: c.capabilities.eac3Support === 'joc',
+      setupHint: !c.enabled ? SETUP_HINTS[c.id] : undefined,
       latency: null as number | null,
     }));
-  const sources = [...racingMapped, ...catalogMapped];
+  const sources = [...racingMapped.map(s => ({ ...s, setupHint: s.status !== 'operational' ? SETUP_HINTS[s.id] : undefined })), ...catalogMapped];
 
   const mem = process.memoryUsage();
   const uptimeSec = Math.floor(process.uptime());
