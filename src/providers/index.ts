@@ -17,15 +17,17 @@ export { createCatalogProviders, createCatalogProviderById, toCatalogDynamicSour
 export type IsolatedSource = 'qobuzdl' | 'lastbabe' | 'monochrome' | 'deezer' | 'eljohnzc' | 'instable' | 'qobuz' | 'tidal';
 
 export function createProvider(config: Config): RacingProvider | QobuzProvider {
+  if (config.provider === 'tidal') return new TidalProvider(config);
+  if (config.provider === 'qobuz') return new QobuzDirectProvider(config);
   if (config.provider === 'qobuzdl') return new QobuzDlProvider(config);
   if (config.provider === 'multi') {
     const qobuzDirect = new QobuzDirectProvider(config);
     const tidal = new TidalProvider(config);
     return new RacingProvider([
+      { id: 'tidal', name: 'Tidal Direct API', type: 'built-in', baseUrl: config.tidalApiBaseUrl, provider: tidal, enabled: tidal.isConfigured, atmosSelectionSupported: true, forwardsAtmosQuery: true },
+      { id: 'qobuz', name: 'Qobuz Direct API', type: 'built-in', baseUrl: config.qobuzDirectBaseUrl, provider: qobuzDirect, enabled: qobuzDirect.isConfigured, atmosSelectionSupported: false },
       { id: 'instable', name: 'Arcod Lossless Source', type: 'built-in', baseUrl: config.instableBaseUrl ?? 'https://arcod.xyz', provider: new InstableProvider(config), enabled: true, atmosSelectionSupported: false },
       { id: 'monochrome', name: 'Monochrome Lossless Core', type: 'built-in', baseUrl: config.monochromeBaseUrl ?? 'https://tracks.monochrome.st', provider: new MonochromeProvider(config), enabled: true, atmosSelectionSupported: false },
-      { id: 'qobuz', name: 'Qobuz Direct API', type: 'built-in', baseUrl: config.qobuzDirectBaseUrl, provider: qobuzDirect, enabled: qobuzDirect.isConfigured, atmosSelectionSupported: false },
-      { id: 'tidal', name: 'Tidal Direct API', type: 'built-in', baseUrl: config.tidalApiBaseUrl, provider: tidal, enabled: tidal.isConfigured, atmosSelectionSupported: true, forwardsAtmosQuery: true },
       ...(config.enablePublicCatalogRacing ? toCatalogDynamicSources(config) : []),
     ]);
   }
