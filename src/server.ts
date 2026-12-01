@@ -182,7 +182,7 @@ app.get('/api/telemetry', async () => {
       s.id === 'qobuz' ? '/g' :
       s.id === 'tidal' ? '/h' :
       `/ext/${s.id}`,
-    status: s.enabled !== false ? 'operational' : 'disabled',
+    status: s.enabled !== false ? 'operational' : (s.id === 'qobuz' || s.id === 'tidal') ? 'unconfigured' : 'disabled',
     quality:
       s.id === 'monochrome' || s.id === 'qobuz' ? '24-bit / 192 kHz FLAC' :
       s.id === 'tidal' ? '24-bit / 192 kHz FLAC & Dolby Atmos' :

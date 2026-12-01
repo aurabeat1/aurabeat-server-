@@ -1625,7 +1625,7 @@ ${AUTH_UI_HTML}
               '</div>' +
               '<div style="font-size:12px; color:var(--text-muted); font-family:JetBrains Mono,monospace;">Route: ' + escapeHtml(s.route) + ' &middot; ' + escapeHtml(s.quality) + atmosBadge + '</div>' +
               hintLine +
-              (includePing ? '<div style="font-size:12px; color:#34d399; font-weight:700;">Ping: ' + escapeHtml(pingVal) + '</div>' : '') +
+              (includePing && isUp ? '<div style="font-size:12px; color:#34d399; font-weight:700;">Ping: ' + escapeHtml(pingVal) + '</div>' : '') +
             '</div>';
           }).join('');
         };
