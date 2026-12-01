@@ -17,7 +17,7 @@ import {
   redactUrlForLog,
   streamPassthrough,
 } from './audio/index.js';
-import { createProvider, createSourceProvider, type IsolatedSource } from './providers/index.js';
+import { createProvider, createSourceProvider, createCatalogProviders, type IsolatedSource } from './providers/index.js';
 import { RacingProvider } from './providers/racing.js';
 import { RemoteAddonProvider } from './providers/remote-addon.js';
 import { tidalDashManifestCache } from './providers/tidal.js';
@@ -64,6 +64,7 @@ const authStore = new AuraBeatAuthStore(config);
 const authLimiter = new AuthRateLimiter();
 const racingEngine = createProvider(config);
 const audioInspector = new AudioInspector(config.cacheTtlMs);
+const catalogProviders = createCatalogProviders(config);
 const openJocAdapter = new OpenJocDecoderAdapter({
   enabled: config.openJocEnabled,
   binaryPath: config.openJocBinaryPath,
@@ -100,7 +101,7 @@ await app.register(fastifyCookie, {
 
 function isPublicAddonCorsPath(urlPath: string): boolean {
   const pathOnly = urlPath.split('?')[0] ?? '/';
-  if (pathOnly === '/health' || pathOnly === '/api/audio/capabilities' || pathOnly === '/api/telemetry' || pathOnly === '/api/plays') {
+  if (pathOnly === '/health' || pathOnly === '/api/audio/capabilities' || pathOnly === '/api/telemetry' || pathOnly === '/api/plays' || pathOnly === '/api/providers/catalog') {
     return true;
   }
   return (
@@ -108,7 +109,7 @@ function isPublicAddonCorsPath(urlPath: string): boolean {
     pathOnly === '/search' ||
     pathOnly.startsWith('/stream/') ||
     pathOnly.startsWith('/dash/') ||
-    /^\/(?:[a-h]|u\/[^/]+)\/(?:manifest\.json|search|stream\/.*)$/.test(pathOnly)
+    /^\/(?:[a-h]|u\/[^/]+|p\/[^/]+)\/(?:manifest\.json|search|stream\/.*)$/.test(pathOnly)
   );
 }
 
@@ -172,7 +173,8 @@ app.get<{ Querystring: { tier?: string; q?: string } }>('/api/plays', async requ
 
 app.get('/api/telemetry', async () => {
   const rawSources = 'getSources' in (racingEngine as any) ? (racingEngine as RacingProvider).getSources() : [];
-  const sources = rawSources.map(s => ({
+  const racingMapped = rawSources.map(s => ({
+    id: s.id,
     name: s.name,
     route:
       s.id === 'monochrome' ? '/c' :
@@ -189,6 +191,24 @@ app.get('/api/telemetry', async () => {
     forwardsAtmosQuery: Boolean(s.forwardsAtmosQuery),
     latency: s.lastLatencyMs ?? (s.id === 'monochrome' ? 310 : 380),
   }));
+  const seenIds = new Set(racingMapped.map(s => s.id));
+  const catalogMapped = catalogProviders
+    .filter(c => !seenIds.has(c.id))
+    .map(c => ({
+      id: c.id,
+      name: c.capabilities.name,
+      route: `/p/${c.id}`,
+      status: c.enabled ? 'operational' : c.configured ? 'disabled' : 'unconfigured',
+      quality:
+        c.capabilities.eac3Support === 'joc' ? 'Lossless / E-AC-3 JOC Passthrough' :
+        c.capabilities.audioClassification === 'verified_hires' ? 'Hi-Res Lossless' :
+        c.capabilities.audioClassification === 'verified_lossless' ? 'FLAC Lossless' :
+        'Standard Audio',
+      atmosSelectionSupported: c.capabilities.eac3Support === 'joc',
+      forwardsAtmosQuery: c.capabilities.eac3Support === 'joc',
+      latency: null as number | null,
+    }));
+  const sources = [...racingMapped, ...catalogMapped];
 
   const mem = process.memoryUsage();
   const uptimeSec = Math.floor(process.uptime());
@@ -1437,19 +1457,34 @@ app.get('/api/admin/providers', async (request, reply) => {
   const auth = requireAdminAuth(request, reply, 'ADMIN');
   if (!auth) return;
   const sources = 'getSources' in (racingEngine as any) ? (racingEngine as RacingProvider).getSources() : [];
+  const racingList = sources.map((s, idx) => ({
+    id: s.id,
+    name: s.name,
+    type: s.type ?? 'built-in',
+    baseUrl: s.baseUrl,
+    enabled: s.enabled !== false,
+    healthStatus: s.healthStatus ?? (s.enabled !== false ? 'operational' : 'standby'),
+    latency: s.lastLatencyMs ?? null,
+    priority: superAdminStore.getProviderPriority(s.id, (idx + 1) * 10),
+    atmosSelectionSupported: Boolean(s.atmosSelectionSupported),
+  }));
+  const seen = new Set(racingList.map(p => p.id));
+  const catalogList = catalogProviders
+    .filter(c => !seen.has(c.id))
+    .map((c, idx) => ({
+      id: c.id,
+      name: c.capabilities.name,
+      type: c.capabilities.category,
+      baseUrl: `/p/${c.id}`,
+      enabled: c.enabled,
+      healthStatus: c.enabled ? 'operational' : c.configured ? 'standby' : 'unconfigured',
+      latency: null,
+      priority: superAdminStore.getProviderPriority(c.id, 100 + idx * 10),
+      atmosSelectionSupported: c.capabilities.eac3Support === 'joc',
+    }));
   return reply.send({
     ok: true,
-    providers: sources.map((s, idx) => ({
-      id: s.id,
-      name: s.name,
-      type: s.type ?? 'built-in',
-      baseUrl: s.baseUrl,
-      enabled: s.enabled !== false,
-      healthStatus: s.healthStatus ?? (s.enabled !== false ? 'operational' : 'standby'),
-      latency: s.lastLatencyMs ?? null,
-      priority: superAdminStore.getProviderPriority(s.id, (idx + 1) * 10),
-      atmosSelectionSupported: Boolean(s.atmosSelectionSupported),
-    })),
+    providers: [...racingList, ...catalogList],
   });
 });
 
@@ -1725,6 +1760,26 @@ registerAddon('/f', createSourceProvider(config, 'instable'), manifests.instable
 registerAddon('/g', createSourceProvider(config, 'qobuz'), manifests.qobuz, 'qobuz');
 registerAddon('/h', createSourceProvider(config, 'tidal'), manifests.tidal, 'tidal');
 
+for (const entry of catalogProviders) {
+  registerAddon(
+    `/p/${entry.id}`,
+    entry.provider,
+    { id: `com.bitchord.qobuz.${entry.id}`, name: entry.capabilities.name, version: '1.0.0' },
+    entry.id,
+  );
+}
+
+app.get('/api/providers/catalog', async () => ({
+  totalProviders: catalogProviders.length + 8,
+  catalogCount: catalogProviders.length,
+  providers: catalogProviders.map(e => ({
+    ...e.capabilities,
+    route: `/p/${e.id}`,
+    enabled: e.enabled,
+    configured: e.configured,
+  })),
+}));
+
 app.get<{ Params: { manifestId: string } }>('/dash/:manifestId.mpd', async (request, reply) => {
   const { manifestId } = request.params;
   if (!/^[a-f0-9]{16,64}$/i.test(manifestId)) {
@@ -1748,7 +1803,15 @@ function providerForwardsAtmosQuery(provider: QobuzProvider, sourceKey: string, 
   if ('getSources' in (provider as any)) {
     return (provider as RacingProvider).getSources().some(s => s.enabled !== false && (s.atmosSelectionSupported || s.forwardsAtmosQuery));
   }
-  if (sourceKey === 'deezer' || sourceKey === 'eljohnzc' || sourceKey === 'tidal') return true;
+  if (
+    sourceKey === 'deezer' ||
+    sourceKey === 'eljohnzc' ||
+    sourceKey === 'tidal' ||
+    sourceKey === 'jellyfin' ||
+    sourceKey === 'emby' ||
+    sourceKey === 'plex' ||
+    sourceKey === 'atmos-test-vectors'
+  ) return true;
   if (sourceKey === 'multi') return config.provider === 'http';
   return false;
 }

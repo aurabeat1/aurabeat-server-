@@ -1,6 +1,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { Config } from './config.js';
 import { RemoteAddonProvider } from './providers/remote-addon.js';
+import { validateExternalUrl } from './audio/audio-validation.js';
 
 export function generateAdminToken(config: Config): string {
   return createHmac('sha256', config.idSecret)
@@ -51,6 +52,10 @@ export async function benchmarkAndVerifyAddon(rawUrl: string, config: Config): P
     parsed = new URL(target);
   } catch {
     return { ok: false, error: 'Invalid URL format' };
+  }
+  const ssrfCheck = validateExternalUrl(parsed.toString(), { allowHttp: true, allowPrivate: false });
+  if (!ssrfCheck.valid) {
+    return { ok: false, error: `Blocked addon URL: ${ssrfCheck.reason}` };
   }
 
   const basePath = parsed.pathname.replace(/\/manifest\.json$/i, '').replace(/\/+$/, '');

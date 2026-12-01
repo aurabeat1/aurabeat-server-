@@ -346,6 +346,16 @@ function parseManifestPrefix(
   else if (declared.includes('opus')) codec = 'opus';
 
   const encrypted = /KEYFORMAT|ContentProtection|cenc:|#EXT-X-KEY:METHOD=SAMPLE-AES/i.test(text);
+  const dashJocSignaled =
+    container === 'dash' &&
+    /tag:dolby\.com,2018:dash:EC3_ExtensionType:2018[^>]*value\s*=\s*["']JOC["']/i.test(text);
+  const dashComplexityMatch =
+    container === 'dash'
+      ? /tag:dolby\.com,2018:dash:EC3_ExtensionComplexityIndex:2018[^>]*value\s*=\s*["'](\d+)["']/i.exec(text)
+      : null;
+  const hlsChannelsMatch =
+    container === 'hls' ? /CHANNELS\s*=\s*["']([^"']*\/JOC)["']/i.exec(text) : null;
+
   const warnings: string[] = [
     `${container.toUpperCase()} manifest detected; in-band JOC bitstream verification requires inspecting an unencrypted media segment`,
   ];
@@ -360,6 +370,15 @@ function parseManifestPrefix(
     encrypted: encrypted || undefined,
     evidenceSource: codec !== 'unknown' ? 'container-box' : 'mime',
     warnings,
+    ...(dashJocSignaled || hlsChannelsMatch
+      ? {
+          details: {
+            ...(dashJocSignaled ? { dashJocSignaled: true } : {}),
+            ...(dashComplexityMatch ? { jocComplexityIndex: Number(dashComplexityMatch[1]) } : {}),
+            ...(hlsChannelsMatch ? { hlsJocChannels: hlsChannelsMatch[1] } : {}),
+          },
+        }
+      : {}),
   };
 }
 

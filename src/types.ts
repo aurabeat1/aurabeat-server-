@@ -35,9 +35,49 @@ export interface QobuzStream {
   audio?: AudioMetadataSummary;
 }
 
+export type AudioClassificationTier =
+  | 'verified_dolby_atmos'
+  | 'verified_eac3_joc'
+  | 'verified_eac3_standard'
+  | 'verified_lossless'
+  | 'verified_hires'
+  | 'standard_only'
+  | 'unverified';
+
+export interface ProviderCapabilities {
+  id: string;
+  name: string;
+  category: 'commercial-direct' | 'public-archive' | 'public-cc' | 'public-radio' | 'decentralized' | 'self-hosted' | 'public-proxy' | 'test-vector';
+  repository?: string;
+  license: string;
+  authRequired: boolean;
+  authType?: 'none' | 'api-key' | 'oauth' | 'user-token' | 'server-key';
+  supportsSearch: boolean;
+  supportsAlbums?: boolean;
+  supportsArtists?: boolean;
+  supportsPlaylists?: boolean;
+  supportsStreaming: boolean;
+  supportedFormats: string[];
+  audioClassification: AudioClassificationTier;
+  atmosVerified: boolean;
+  eac3Support: 'joc' | 'standard' | 'none' | 'unverified';
+  enabledByDefault: boolean;
+  notes?: string;
+}
+
+export interface ProviderHealth {
+  ok: boolean;
+  latencyMs: number;
+  status: 'operational' | 'degraded' | 'offline' | 'unconfigured';
+  error?: string;
+  checkedAt: number;
+}
+
 export interface QobuzProvider {
   search(query: string, quality: Quality, atmos: string): Promise<QobuzTrack[]>;
   getStream(trackId: string, quality: Quality, atmos: string): Promise<QobuzStream | null>;
+  getCapabilities?(): ProviderCapabilities;
+  healthCheck?(): Promise<ProviderHealth>;
 }
 
 export interface PublicTrack extends Omit<QobuzTrack, 'upstreamId'> {

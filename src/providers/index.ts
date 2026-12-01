@@ -10,6 +10,9 @@ import { RemoteAddonProvider } from './remote-addon.js';
 import { InstableProvider } from './instable.js';
 import { QobuzDirectProvider } from './qobuz-direct.js';
 import { TidalProvider } from './tidal.js';
+import { createCatalogProviders, createCatalogProviderById, toCatalogDynamicSources } from './registry.js';
+
+export { createCatalogProviders, createCatalogProviderById, toCatalogDynamicSources };
 
 export type IsolatedSource = 'qobuzdl' | 'lastbabe' | 'monochrome' | 'deezer' | 'eljohnzc' | 'instable' | 'qobuz' | 'tidal';
 
@@ -23,6 +26,7 @@ export function createProvider(config: Config): RacingProvider | QobuzProvider {
       { id: 'monochrome', name: 'Monochrome Lossless Core', type: 'built-in', baseUrl: config.monochromeBaseUrl ?? 'https://tracks.monochrome.st', provider: new MonochromeProvider(config), enabled: true, atmosSelectionSupported: false },
       { id: 'qobuz', name: 'Qobuz Direct API', type: 'built-in', baseUrl: config.qobuzDirectBaseUrl, provider: qobuzDirect, enabled: qobuzDirect.isConfigured, atmosSelectionSupported: false },
       { id: 'tidal', name: 'Tidal Direct API', type: 'built-in', baseUrl: config.tidalApiBaseUrl, provider: tidal, enabled: tidal.isConfigured, atmosSelectionSupported: true, forwardsAtmosQuery: true },
+      ...(config.enablePublicCatalogRacing ? toCatalogDynamicSources(config) : []),
     ]);
   }
   if (config.provider === 'http') return new HttpQobuzProvider(config);

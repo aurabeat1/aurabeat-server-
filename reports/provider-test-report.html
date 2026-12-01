@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>AuraBeat Server — Provider Test Report</title>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; margin: 24px; background: #0b0f17; color: #e5e7eb; }
+    h1, h2 { color: #f8fafc; }
+    .cards { display: flex; gap: 12px; flex-wrap: wrap; margin: 16px 0; }
+    .card { background: #141b29; border: 1px solid #263248; border-radius: 8px; padding: 12px 16px; min-width: 120px; }
+    .num { font-size: 24px; font-weight: 700; }
+    table { width: 100%; border-collapse: collapse; margin-top: 16px; font-size: 13px; }
+    th, td { border: 1px solid #263248; padding: 8px; text-align: left; }
+    th { background: #141b29; }
+    .PASS { color: #34d399; font-weight: 700; }
+    .PARTIAL { color: #fbbf24; font-weight: 700; }
+    .FAIL { color: #f87171; font-weight: 700; }
+    .BLOCKED { color: #94a3b8; font-weight: 700; }
+  </style>
+</head>
+<body>
+  <h1>AuraBeat Server — Complete Provider Test Report</h1>
+  <p>Generated: 2026-12-01T13:35:56.099Z</p>
+  <div class="cards">
+    <div class="card"><div>Total</div><div class="num">36</div></div>
+    <div class="card"><div>PASS</div><div class="num PASS">9</div></div>
+    <div class="card"><div>PARTIAL</div><div class="num PARTIAL">4</div></div>
+    <div class="card"><div>FAIL</div><div class="num FAIL">11</div></div>
+    <div class="card"><div>BLOCKED</div><div class="num BLOCKED">12</div></div>
+  </div>
+  <table>
+    <thead>
+      <tr><th>ID</th><th>Name</th><th>Route</th><th>Manifest</th><th>Search</th><th>Stream</th><th>Audio Format</th><th>Atmos</th><th>E-AC-3</th><th>JOC</th><th>Status</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>qobuzdl</td><td>Legacy Source (Qobuz-DL)</td><td>/a</td><td>OK (allowDownloads=0)</td><td>FAIL</td><td>NONE</td><td>unverified</td><td>NO</td><td>NO</td><td>NO</td><td class="FAIL">FAIL</td></tr>
+      <tr><td>lastbabe</td><td>LastBabe Source</td><td>/b</td><td>OK (allowDownloads=0)</td><td>FAIL</td><td>NONE</td><td>unverified</td><td>NO</td><td>NO</td><td>NO</td><td class="FAIL">FAIL</td></tr>
+      <tr><td>monochrome</td><td>Monochrome Lossless Core</td><td>/c</td><td>OK (allowDownloads=0)</td><td>FAIL</td><td>NONE</td><td>unverified</td><td>NO</td><td>NO</td><td>NO</td><td class="FAIL">FAIL</td></tr>
+      <tr><td>deezer</td><td>Deezer Fallback</td><td>/d</td><td>OK (allowDownloads=0)</td><td>FAIL</td><td>NONE</td><td>unverified</td><td>NO</td><td>NO</td><td>NO</td><td class="FAIL">FAIL</td></tr>
+      <tr><td>eljohnzc</td><td>Lossless Alternate</td><td>/e</td><td>OK (allowDownloads=0)</td><td>FAIL</td><td>NONE</td><td>unverified</td><td>NO</td><td>NO</td><td>NO</td><td class="FAIL">FAIL</td></tr>
+      <tr><td>instable</td><td>Arcod Lossless Source</td><td>/f</td><td>OK (allowDownloads=0)</td><td>PASS</td><td>PASS</td><td>flac / flac (bitstream)</td><td>NO</td><td>NO</td><td>NO</td><td class="PASS">PASS</td></tr>
+      <tr><td>qobuz</td><td>Qobuz Direct API</td><td>/g</td><td>OK (allowDownloads=0)</td><td>BLOCKED</td><td>BLOCKED</td><td>unverified (blocked)</td><td>NO</td><td>NO</td><td>NO</td><td class="BLOCKED">BLOCKED</td></tr>
+      <tr><td>tidal</td><td>Tidal Direct API</td><td>/h</td><td>OK (allowDownloads=0)</td><td>BLOCKED</td><td>BLOCKED</td><td>unverified (blocked)</td><td>UNVERIFIED</td><td>UNVERIFIED</td><td>UNVERIFIED</td><td class="BLOCKED">BLOCKED</td></tr>
+      <tr><td>stub</td><td>Stub Test Provider</td><td>(none)</td><td>N/A (no route)</td><td>EMPTY</td><td>NONE</td><td>unverified</td><td>NO</td><td>NO</td><td>NO</td><td class="PARTIAL">PARTIAL</td></tr>
+      <tr><td>http</td><td>Generic HTTP Provider</td><td>(none)</td><td>N/A (no route)</td><td>BLOCKED</td><td>BLOCKED</td><td>unverified (blocked)</td><td>NO</td><td>NO</td><td>NO</td><td class="BLOCKED">BLOCKED</td></tr>
+      <tr><td>archive-org</td><td>Internet Archive Audio</td><td>/p/archive-org</td><td>OK (allowDownloads=0)</td><td>PASS</td><td>PASS</td><td>flac / flac (bitstream)</td><td>NO</td><td>NO</td><td>NO</td><td class="PASS">PASS</td></tr>
+      <tr><td>relisten</td><td>Relisten Live Archive</td><td>/p/relisten</td><td>OK (allowDownloads=0)</td><td>PASS</td><td>FAIL</td><td>unverified</td><td>NO</td><td>NO</td><td>NO</td><td class="PARTIAL">PARTIAL</td></tr>
+      <tr><td>phishin</td><td>Phish.in Live Archive</td><td>/p/phishin</td><td>OK (allowDownloads=0)</td><td>PASS</td><td>PASS</td><td>mp3 / mpeg (container-box)</td><td>NO</td><td>NO</td><td>NO</td><td class="PASS">PASS</td></tr>
+      <tr><td>wikimedia</td><td>Wikimedia Commons Audio</td><td>/p/wikimedia</td><td>OK (allowDownloads=0)</td><td>PASS</td><td>PASS</td><td>mp3 / mpeg (bitstream)</td><td>NO</td><td>NO</td><td>NO</td><td class="PASS">PASS</td></tr>
+      <tr><td>ccmixter</td><td>ccMixter Creative Commons</td><td>/p/ccmixter</td><td>OK (allowDownloads=0)</td><td>FAIL</td><td>NONE</td><td>unverified</td><td>NO</td><td>NO</td><td>NO</td><td class="FAIL">FAIL</td></tr>
+      <tr><td>loc-audio</td><td>Library of Congress Audio</td><td>/p/loc-audio</td><td>OK (allowDownloads=0)</td><td>FAIL</td><td>NONE</td><td>unverified</td><td>NO</td><td>NO</td><td>NO</td><td class="FAIL">FAIL</td></tr>
+      <tr><td>openopus-musopen</td><td>OpenOpus & Musopen Classical</td><td>/p/openopus-musopen</td><td>OK (allowDownloads=0)</td><td>PASS</td><td>FAIL</td><td>unverified</td><td>NO</td><td>NO</td><td>NO</td><td class="PARTIAL">PARTIAL</td></tr>
+      <tr><td>audius</td><td>Audius Decentralized Music</td><td>/p/audius</td><td>OK (allowDownloads=0)</td><td>PASS</td><td>PASS</td><td>mp3 / mpeg (bitstream)</td><td>NO</td><td>NO</td><td>NO</td><td class="PASS">PASS</td></tr>
+      <tr><td>radio-browser</td><td>Radio Browser Directory</td><td>/p/radio-browser</td><td>OK (allowDownloads=0)</td><td>PASS</td><td>PASS</td><td>mp3 / mpeg (bitstream)</td><td>NO</td><td>NO</td><td>NO</td><td class="PASS">PASS</td></tr>
+      <tr><td>somafm</td><td>SomaFM Radio</td><td>/p/somafm</td><td>OK (allowDownloads=0)</td><td>PASS</td><td>FAIL</td><td>unverified</td><td>NO</td><td>NO</td><td>NO</td><td class="PARTIAL">PARTIAL</td></tr>
+      <tr><td>hearthis</td><td>Hearthis.at</td><td>/p/hearthis</td><td>OK (allowDownloads=0)</td><td>PASS</td><td>PASS</td><td>mp3 / mpeg (bitstream)</td><td>NO</td><td>NO</td><td>NO</td><td class="PASS">PASS</td></tr>
+      <tr><td>xiph-icecast</td><td>Xiph / Icecast Directory</td><td>/p/xiph-icecast</td><td>OK (allowDownloads=0)</td><td>EMPTY</td><td>NONE</td><td>unverified</td><td>NO</td><td>NO</td><td>NO</td><td class="FAIL">FAIL</td></tr>
+      <tr><td>invidious</td><td>Invidious Audio Proxy</td><td>/p/invidious</td><td>OK (allowDownloads=0)</td><td>FAIL</td><td>NONE</td><td>unverified</td><td>NO</td><td>NO</td><td>NO</td><td class="FAIL">FAIL</td></tr>
+      <tr><td>piped</td><td>Piped Audio Proxy</td><td>/p/piped</td><td>OK (allowDownloads=0)</td><td>FAIL</td><td>NONE</td><td>unverified</td><td>NO</td><td>NO</td><td>NO</td><td class="FAIL">FAIL</td></tr>
+      <tr><td>jamendo</td><td>Jamendo Creative Commons</td><td>/p/jamendo</td><td>OK (allowDownloads=0)</td><td>BLOCKED</td><td>BLOCKED</td><td>unverified (blocked)</td><td>NO</td><td>NO</td><td>NO</td><td class="BLOCKED">BLOCKED</td></tr>
+      <tr><td>freesound</td><td>Freesound CC Audio</td><td>/p/freesound</td><td>OK (allowDownloads=0)</td><td>BLOCKED</td><td>BLOCKED</td><td>unverified (blocked)</td><td>NO</td><td>NO</td><td>NO</td><td class="BLOCKED">BLOCKED</td></tr>
+      <tr><td>podcast-index</td><td>Podcast Index Open Directory</td><td>/p/podcast-index</td><td>OK (allowDownloads=0)</td><td>BLOCKED</td><td>BLOCKED</td><td>unverified (blocked)</td><td>NO</td><td>NO</td><td>NO</td><td class="BLOCKED">BLOCKED</td></tr>
+      <tr><td>europeana</td><td>Europeana Audio Archive</td><td>/p/europeana</td><td>OK (allowDownloads=0)</td><td>BLOCKED</td><td>BLOCKED</td><td>unverified (blocked)</td><td>NO</td><td>NO</td><td>NO</td><td class="BLOCKED">BLOCKED</td></tr>
+      <tr><td>soundcloud</td><td>SoundCloud Official API</td><td>/p/soundcloud</td><td>OK (allowDownloads=0)</td><td>BLOCKED</td><td>BLOCKED</td><td>unverified (blocked)</td><td>NO</td><td>NO</td><td>NO</td><td class="BLOCKED">BLOCKED</td></tr>
+      <tr><td>funkwhale</td><td>Funkwhale Federated Pod</td><td>/p/funkwhale</td><td>OK (allowDownloads=0)</td><td>FAIL</td><td>NONE</td><td>unverified</td><td>NO</td><td>NO</td><td>NO</td><td class="FAIL">FAIL</td></tr>
+      <tr><td>peertube</td><td>PeerTube Federated Audio</td><td>/p/peertube</td><td>OK (allowDownloads=0)</td><td>PASS</td><td>PASS</td><td>unknown / mp4 (container-box)</td><td>NO</td><td>NO</td><td>NO</td><td class="PASS">PASS</td></tr>
+      <tr><td>jellyfin</td><td>Jellyfin Media Server</td><td>/p/jellyfin</td><td>OK (allowDownloads=0)</td><td>BLOCKED</td><td>BLOCKED</td><td>unverified (blocked)</td><td>UNVERIFIED</td><td>UNVERIFIED</td><td>UNVERIFIED</td><td class="BLOCKED">BLOCKED</td></tr>
+      <tr><td>emby</td><td>Emby Media Server</td><td>/p/emby</td><td>OK (allowDownloads=0)</td><td>BLOCKED</td><td>BLOCKED</td><td>unverified (blocked)</td><td>UNVERIFIED</td><td>UNVERIFIED</td><td>UNVERIFIED</td><td class="BLOCKED">BLOCKED</td></tr>
+      <tr><td>plex</td><td>Plex Media Server</td><td>/p/plex</td><td>OK (allowDownloads=0)</td><td>BLOCKED</td><td>BLOCKED</td><td>unverified (blocked)</td><td>UNVERIFIED</td><td>UNVERIFIED</td><td>UNVERIFIED</td><td class="BLOCKED">BLOCKED</td></tr>
+      <tr><td>opensubsonic</td><td>OpenSubsonic / Navidrome</td><td>/p/opensubsonic</td><td>OK (allowDownloads=0)</td><td>BLOCKED</td><td>BLOCKED</td><td>unverified (blocked)</td><td>NO</td><td>NO</td><td>NO</td><td class="BLOCKED">BLOCKED</td></tr>
+      <tr><td>atmos-test-vectors</td><td>Public E-AC-3 / Atmos Test Vectors</td><td>/p/atmos-test-vectors</td><td>OK (allowDownloads=0)</td><td>PASS</td><td>PASS</td><td>eac3 / hls (container-box)</td><td>NO</td><td>VERIFIED</td><td>NO</td><td class="PASS">PASS</td></tr>
+    </tbody>
+  </table>
+</body>
+</html>

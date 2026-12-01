@@ -1,9 +1,73 @@
 import path from 'node:path';
+import net from 'node:net';
 
 export interface ValidatedUrlResult {
   valid: boolean;
   url?: URL;
   reason?: string;
+}
+
+export interface ExternalUrlValidationOptions {
+  allowHttp?: boolean;
+  allowPrivate?: boolean;
+}
+
+/**
+ * Detect loopback, link-local, metadata, and RFC1918/ULA private IP/hostnames to prevent SSRF.
+ */
+export function isPrivateOrLoopbackHost(rawHostname: string): boolean {
+  const host = rawHostname.trim().toLowerCase().replace(/^\[|\]$/g, '');
+  if (!host) return true;
+  if (
+    host === 'localhost' ||
+    host.endsWith('.localhost') ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal') ||
+    host === 'metadata.google.internal'
+  ) {
+    return true;
+  }
+
+  const ipVersion = net.isIP(host);
+  if (ipVersion === 4) {
+    const parts = host.split('.').map(Number);
+    const [a, b] = parts;
+    if (a === 0 || a === 10 || a === 127) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT
+    return false;
+  }
+
+  if (ipVersion === 6) {
+    if (host === '::' || host === '::1') return true;
+    if (host.startsWith('fe80:') || host.startsWith('fc') || host.startsWith('fd')) return true;
+    const v4Mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(host);
+    if (v4Mapped) return isPrivateOrLoopbackHost(v4Mapped[1]);
+    return false;
+  }
+
+  return false;
+}
+
+export function validateExternalUrl(rawUrl: string, options: ExternalUrlValidationOptions = {}): ValidatedUrlResult {
+  if (typeof rawUrl !== 'string' || !rawUrl.trim()) {
+    return { valid: false, reason: 'URL must be a non-empty string' };
+  }
+  try {
+    const parsed = new URL(rawUrl.trim());
+    const allowedProtocols = options.allowHttp ? ['https:', 'http:'] : ['https:'];
+    if (!allowedProtocols.includes(parsed.protocol)) {
+      return { valid: false, reason: `unsupported URL protocol: ${parsed.protocol}` };
+    }
+    if (!options.allowPrivate && isPrivateOrLoopbackHost(parsed.hostname)) {
+      return { valid: false, reason: `blocked private/loopback host: ${parsed.hostname}` };
+    }
+    return { valid: true, url: parsed };
+  } catch {
+    return { valid: false, reason: 'malformed URL' };
+  }
 }
 
 const MIME_TO_CONTAINER_CODEC: Record<string, { codec?: string; container?: string }> = {

@@ -53,6 +53,29 @@ export interface Config {
   audioMaxMetadataSize: number;
   openJocTimeoutMs: number;
   openJocMaxConcurrency: number;
+  allowPrivateProviders: boolean;
+  enablePublicCatalogRacing: boolean;
+  providerFlags: Record<string, boolean | undefined>;
+  audiusBaseUrl?: string;
+  invidiousBaseUrl?: string;
+  pipedBaseUrl?: string;
+  funkwhaleBaseUrl?: string;
+  peertubeBaseUrl?: string;
+  jamendoClientId?: string;
+  freesoundApiKey?: string;
+  podcastIndexApiKey?: string;
+  podcastIndexApiSecret?: string;
+  europeanaApiKey?: string;
+  soundcloudClientId?: string;
+  jellyfinBaseUrl?: string;
+  jellyfinApiKey?: string;
+  embyBaseUrl?: string;
+  embyApiKey?: string;
+  plexBaseUrl?: string;
+  plexToken?: string;
+  subsonicBaseUrl?: string;
+  subsonicUsername?: string;
+  subsonicPassword?: string;
 }
 
 const positiveInt = (name: string, fallback: number): number => {
@@ -141,5 +164,41 @@ export function loadConfig(): Config {
     audioMaxMetadataSize: positiveInt('AUDIO_MAX_METADATA_SIZE', 65536),
     openJocTimeoutMs: positiveInt('OPENJOC_TIMEOUT_MS', 15000),
     openJocMaxConcurrency: positiveInt('OPENJOC_MAX_CONCURRENCY', 2),
+    allowPrivateProviders: envBool('ALLOW_PRIVATE_PROVIDERS', false),
+    enablePublicCatalogRacing: envBool('ENABLE_PUBLIC_CATALOG_RACING', false),
+    providerFlags: loadProviderFlags(),
+    audiusBaseUrl: envTrimmed('AUDIUS_BASE_URL'),
+    invidiousBaseUrl: envTrimmed('INVIDIOUS_BASE_URL'),
+    pipedBaseUrl: envTrimmed('PIPED_BASE_URL'),
+    funkwhaleBaseUrl: envTrimmed('FUNKWHALE_BASE_URL'),
+    peertubeBaseUrl: envTrimmed('PEERTUBE_BASE_URL'),
+    jamendoClientId: envTrimmed('JAMENDO_CLIENT_ID'),
+    freesoundApiKey: envTrimmed('FREESOUND_API_KEY'),
+    podcastIndexApiKey: envTrimmed('PODCAST_INDEX_API_KEY'),
+    podcastIndexApiSecret: envTrimmed('PODCAST_INDEX_API_SECRET'),
+    europeanaApiKey: envTrimmed('EUROPEANA_API_KEY'),
+    soundcloudClientId: envTrimmed('SOUNDCLOUD_CLIENT_ID'),
+    jellyfinBaseUrl: envTrimmed('JELLYFIN_BASE_URL'),
+    jellyfinApiKey: envTrimmed('JELLYFIN_API_KEY'),
+    embyBaseUrl: envTrimmed('EMBY_BASE_URL'),
+    embyApiKey: envTrimmed('EMBY_API_KEY'),
+    plexBaseUrl: envTrimmed('PLEX_BASE_URL'),
+    plexToken: envTrimmed('PLEX_TOKEN'),
+    subsonicBaseUrl: envTrimmed('SUBSONIC_BASE_URL'),
+    subsonicUsername: envTrimmed('SUBSONIC_USERNAME'),
+    subsonicPassword: envTrimmed('SUBSONIC_PASSWORD'),
   };
+}
+
+function loadProviderFlags(): Record<string, boolean | undefined> {
+  const flags: Record<string, boolean | undefined> = {};
+  for (const [key, val] of Object.entries(process.env)) {
+    const match = /^PROVIDER_([A-Z0-9_]+)_ENABLED$/.exec(key);
+    if (!match || val === undefined || val === '') continue;
+    const id = match[1].toLowerCase().replace(/_/g, '-');
+    const norm = val.trim().toLowerCase();
+    if (norm === 'true' || norm === '1' || norm === 'yes') flags[id] = true;
+    else if (norm === 'false' || norm === '0' || norm === 'no') flags[id] = false;
+  }
+  return flags;
 }

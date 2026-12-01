@@ -1,0 +1,245 @@
+AURABEAT SERVER PROVIDER ERROR LOG (2026-12-01T13:35:56.099Z)
+====================================================================
+
+[FAIL] qobuzdl (Legacy Source (Qobuz-DL))
+  File: src/providers/qobuzdl.ts :: search
+  Type: Search / Upstream API Error
+  Message: Qobuz-DL upstream error: Request failed with status code 401
+  Root Cause: Qobuz-DL upstream error: Request failed with status code 401
+  HTTP Status: N/A
+  Recommended Fix: Check upstream availability or configure fallback/mirror host
+  Fixed: false
+
+[FAIL] lastbabe (LastBabe Source)
+  File: src/providers/lastbabe.ts :: search
+  Type: Search / Upstream API Error
+  Message: Unexpected token '<', "<!DOCTYPE "... is not valid JSON
+  Root Cause: Unexpected token '<', "<!DOCTYPE "... is not valid JSON
+  HTTP Status: N/A
+  Recommended Fix: Check upstream availability or configure fallback/mirror host
+  Fixed: false
+
+[FAIL] monochrome (Monochrome Lossless Core)
+  File: src/providers/monochrome.ts :: search
+  Type: Search / Upstream API Error
+  Message: Monochrome request failed
+  Root Cause: Monochrome request failed
+  HTTP Status: N/A
+  Recommended Fix: Check upstream availability or configure fallback/mirror host
+  Fixed: false
+
+[FAIL] deezer (Deezer Fallback)
+  File: src/providers/remote-addon.ts :: search
+  Type: Search / Upstream API Error
+  Message: Remote provider endpoint or track not found (HTTP 404)
+  Root Cause: Remote provider endpoint or track not found (HTTP 404)
+  HTTP Status: N/A
+  Recommended Fix: Check upstream availability or configure fallback/mirror host
+  Fixed: false
+
+[FAIL] eljohnzc (Lossless Alternate)
+  File: src/providers/remote-addon.ts :: search
+  Type: Search / Upstream API Error
+  Message: Remote provider returned invalid JSON
+  Root Cause: Remote provider returned invalid JSON
+  HTTP Status: N/A
+  Recommended Fix: Check upstream availability or configure fallback/mirror host
+  Fixed: false
+
+[BLOCKED] qobuz (Qobuz Direct API)
+  File: src/providers/qobuz-direct.ts :: isConfigured / constructor
+  Type: Configuration / Authentication Required
+  Message: Provider requires credentials, API key, or self-hosted server URL
+  Root Cause: Missing required environment configuration or user account token
+  HTTP Status: N/A
+  Recommended Fix: Configure the corresponding environment variables in .env to enable live testing
+  Fixed: false
+
+[BLOCKED] tidal (Tidal Direct API)
+  File: src/providers/tidal.ts :: isConfigured / constructor
+  Type: Configuration / Authentication Required
+  Message: Provider requires credentials, API key, or self-hosted server URL
+  Root Cause: Missing required environment configuration or user account token
+  HTTP Status: N/A
+  Recommended Fix: Configure the corresponding environment variables in .env to enable live testing
+  Fixed: false
+
+[PARTIAL] stub (Stub Test Provider)
+  File: src/providers/stub.ts :: getStream
+  Type: Stream Resolution / Media Fetch Error
+  Message: Provider returned no usable tracks/streams
+  Root Cause: Upstream returned empty or non-playable response
+  HTTP Status: N/A
+  Recommended Fix: Check upstream availability or configure fallback/mirror host
+  Fixed: false
+
+[BLOCKED] http (Generic HTTP Provider)
+  File: src/providers/http.ts :: isConfigured / constructor
+  Type: Configuration / Authentication Required
+  Message: HTTP provider requires QOBUZ_API_BASE_URL, QOBUZ_SEARCH_PATH, and QOBUZ_STREAM_PATH
+  Root Cause: Missing required environment configuration or user account token
+  HTTP Status: N/A
+  Recommended Fix: Configure the corresponding environment variables in .env to enable live testing
+  Fixed: false
+
+[PARTIAL] relisten (Relisten Live Archive)
+  File: src/providers/catalog/relisten.ts :: getStream
+  Type: Stream Resolution / Media Fetch Error
+  Message: Upstream returned HTTP 404
+  Root Cause: Upstream returned HTTP 404
+  HTTP Status: N/A
+  Recommended Fix: Check upstream availability or configure fallback/mirror host
+  Fixed: false
+
+[FAIL] ccmixter (ccMixter Creative Commons)
+  File: src/providers/catalog/ccmixter.ts :: search
+  Type: Search / Upstream API Error
+  Message: Upstream request failed
+  Root Cause: Upstream request failed
+  HTTP Status: N/A
+  Recommended Fix: Check upstream availability or configure fallback/mirror host
+  Fixed: false
+
+[FAIL] loc-audio (Library of Congress Audio)
+  File: src/providers/catalog/loc-audio.ts :: search
+  Type: Search / Upstream API Error
+  Message: Upstream returned HTTP 403
+  Root Cause: Upstream returned HTTP 403
+  HTTP Status: N/A
+  Recommended Fix: Check upstream availability or configure fallback/mirror host
+  Fixed: false
+
+[PARTIAL] openopus-musopen (OpenOpus & Musopen Classical)
+  File: src/providers/catalog/openopus-musopen.ts :: getStream
+  Type: Stream Resolution / Media Fetch Error
+  Message: Media fetch error: fetch failed
+  Root Cause: Media fetch error: fetch failed
+  HTTP Status: N/A
+  Recommended Fix: Check upstream availability or configure fallback/mirror host
+  Fixed: false
+
+[PARTIAL] somafm (SomaFM Radio)
+  File: src/providers/catalog/somafm.ts :: getStream
+  Type: Stream Resolution / Media Fetch Error
+  Message: Media fetch returned HTTP 403
+  Root Cause: Media fetch returned HTTP 403
+  HTTP Status: 403
+  Recommended Fix: Check upstream availability or configure fallback/mirror host
+  Fixed: false
+
+[FAIL] xiph-icecast (Xiph / Icecast Directory)
+  File: src/providers/catalog/xiph-icecast.ts :: getStream
+  Type: Stream Resolution / Media Fetch Error
+  Message: Provider returned no usable tracks/streams
+  Root Cause: Upstream returned empty or non-playable response
+  HTTP Status: N/A
+  Recommended Fix: Check upstream availability or configure fallback/mirror host
+  Fixed: false
+
+[FAIL] invidious (Invidious Audio Proxy)
+  File: src/providers/catalog/invidious.ts :: search
+  Type: Search / Upstream API Error
+  Message: Upstream returned HTTP 403
+  Root Cause: Upstream returned HTTP 403
+  HTTP Status: N/A
+  Recommended Fix: Check upstream availability or configure fallback/mirror host
+  Fixed: false
+
+[FAIL] piped (Piped Audio Proxy)
+  File: src/providers/catalog/piped.ts :: search
+  Type: Search / Upstream API Error
+  Message: Upstream returned HTTP 525
+  Root Cause: Upstream returned HTTP 525
+  HTTP Status: N/A
+  Recommended Fix: Check upstream availability or configure fallback/mirror host
+  Fixed: false
+
+[BLOCKED] jamendo (Jamendo Creative Commons)
+  File: src/providers/catalog/jamendo.ts :: isConfigured / constructor
+  Type: Configuration / Authentication Required
+  Message: Provider requires credentials, API key, or self-hosted server URL
+  Root Cause: Missing required environment configuration or user account token
+  HTTP Status: N/A
+  Recommended Fix: Configure the corresponding environment variables in .env to enable live testing
+  Fixed: false
+
+[BLOCKED] freesound (Freesound CC Audio)
+  File: src/providers/catalog/freesound.ts :: isConfigured / constructor
+  Type: Configuration / Authentication Required
+  Message: Provider requires credentials, API key, or self-hosted server URL
+  Root Cause: Missing required environment configuration or user account token
+  HTTP Status: N/A
+  Recommended Fix: Configure the corresponding environment variables in .env to enable live testing
+  Fixed: false
+
+[BLOCKED] podcast-index (Podcast Index Open Directory)
+  File: src/providers/catalog/podcast-index.ts :: isConfigured / constructor
+  Type: Configuration / Authentication Required
+  Message: Provider requires credentials, API key, or self-hosted server URL
+  Root Cause: Missing required environment configuration or user account token
+  HTTP Status: N/A
+  Recommended Fix: Configure the corresponding environment variables in .env to enable live testing
+  Fixed: false
+
+[BLOCKED] europeana (Europeana Audio Archive)
+  File: src/providers/catalog/europeana.ts :: isConfigured / constructor
+  Type: Configuration / Authentication Required
+  Message: Provider requires credentials, API key, or self-hosted server URL
+  Root Cause: Missing required environment configuration or user account token
+  HTTP Status: N/A
+  Recommended Fix: Configure the corresponding environment variables in .env to enable live testing
+  Fixed: false
+
+[BLOCKED] soundcloud (SoundCloud Official API)
+  File: src/providers/catalog/soundcloud.ts :: isConfigured / constructor
+  Type: Configuration / Authentication Required
+  Message: Provider requires credentials, API key, or self-hosted server URL
+  Root Cause: Missing required environment configuration or user account token
+  HTTP Status: N/A
+  Recommended Fix: Configure the corresponding environment variables in .env to enable live testing
+  Fixed: false
+
+[FAIL] funkwhale (Funkwhale Federated Pod)
+  File: src/providers/catalog/funkwhale.ts :: search
+  Type: Search / Upstream API Error
+  Message: Upstream returned HTTP 404
+  Root Cause: Upstream returned HTTP 404
+  HTTP Status: N/A
+  Recommended Fix: Check upstream availability or configure fallback/mirror host
+  Fixed: false
+
+[BLOCKED] jellyfin (Jellyfin Media Server)
+  File: src/providers/catalog/jellyfin.ts :: isConfigured / constructor
+  Type: Configuration / Authentication Required
+  Message: Provider requires credentials, API key, or self-hosted server URL
+  Root Cause: Missing required environment configuration or user account token
+  HTTP Status: N/A
+  Recommended Fix: Configure the corresponding environment variables in .env to enable live testing
+  Fixed: false
+
+[BLOCKED] emby (Emby Media Server)
+  File: src/providers/catalog/emby.ts :: isConfigured / constructor
+  Type: Configuration / Authentication Required
+  Message: Provider requires credentials, API key, or self-hosted server URL
+  Root Cause: Missing required environment configuration or user account token
+  HTTP Status: N/A
+  Recommended Fix: Configure the corresponding environment variables in .env to enable live testing
+  Fixed: false
+
+[BLOCKED] plex (Plex Media Server)
+  File: src/providers/catalog/plex.ts :: isConfigured / constructor
+  Type: Configuration / Authentication Required
+  Message: Provider requires credentials, API key, or self-hosted server URL
+  Root Cause: Missing required environment configuration or user account token
+  HTTP Status: N/A
+  Recommended Fix: Configure the corresponding environment variables in .env to enable live testing
+  Fixed: false
+
+[BLOCKED] opensubsonic (OpenSubsonic / Navidrome)
+  File: src/providers/catalog/opensubsonic.ts :: isConfigured / constructor
+  Type: Configuration / Authentication Required
+  Message: Provider requires credentials, API key, or self-hosted server URL
+  Root Cause: Missing required environment configuration or user account token
+  HTTP Status: N/A
+  Recommended Fix: Configure the corresponding environment variables in .env to enable live testing
+  Fixed: false
