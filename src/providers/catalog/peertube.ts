@@ -26,7 +26,7 @@ export class PeerTubeProvider extends BasePublicProvider {
       audioClassification: 'standard_only',
       atmosVerified: false,
       eac3Support: 'none',
-      enabledByDefault: false,
+      enabledByDefault: true,
       notes: 'Configurable PeerTube instance via PEERTUBE_BASE_URL.',
     };
   }

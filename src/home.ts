@@ -1610,8 +1610,9 @@ ${AUTH_UI_HTML}
         var renderSourceCards = function(includePing) {
           return data.sources.map(function(s) {
             var isUp = s.status === 'operational';
-            var tagStyle = isUp ? '' : ' style="background:rgba(148,163,184,0.16); color:var(--text-muted);"';
-            var tagLabel = isUp ? 'Operational' : 'Standby';
+            var isUnconfigured = s.status === 'unconfigured';
+            var tagStyle = isUp ? '' : isUnconfigured ? ' style="background:rgba(245,158,11,0.16); color:#fbbf24;"' : ' style="background:rgba(148,163,184,0.16); color:var(--text-muted);"';
+            var tagLabel = isUp ? 'Operational' : isUnconfigured ? 'Auth / Setup Required' : 'Standby';
             var pingVal = (typeof s.latency === 'number' ? s.latency : (elapsed + 220)) + ' ms';
             var atmosBadge = s.atmosSelectionSupported ? ' &middot; Dolby Atmos' : '';
             return '<div class="node-item-box">' +
