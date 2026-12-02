@@ -1479,14 +1479,14 @@ ${AUTH_UI_HTML}
     return window.location.origin + '/u/' + currentSlug + '/manifest.json';
   }
 
-  function updateAddonView() {
+  function updateAddonView(forceSyncInput) {
     var url = getManifestUrl();
     var input = document.getElementById('addon-url');
     if (input) input.value = url;
     var directLink = document.getElementById('bitchord-direct-link');
     if (directLink) directLink.href = 'bitchord://install-addon?url=' + encodeURIComponent(url);
     var slugInput = document.getElementById('custom-slug-input');
-    if (slugInput && !slugInput.value) slugInput.value = currentSlug;
+    if (slugInput && (forceSyncInput || !slugInput.value)) slugInput.value = currentSlug;
   }
 
   updateAddonView();
@@ -1515,15 +1515,23 @@ ${AUTH_UI_HTML}
     if (!slugInput) return;
     var val = slugInput.value.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '-');
     if (!val) val = 'rz-' + Math.random().toString(36).substring(2, 8);
+    if (!val.startsWith('rz-')) val = 'rz-' + val;
     claimUserAddon(currentUser, val);
   };
 
   async function claimUserAddon(user, targetSlug) {
+    var applyLocalSlug = function(nextSlug) {
+      if (!nextSlug) return;
+      currentSlug = nextSlug;
+      localStorage.setItem('rezen_user_slug', currentSlug);
+      updateAddonView(true);
+    };
     try {
       var zombieTracker = localStorage.getItem('rezen_zombie_tracker') || '';
       var payload = {
         name: user ? (user.name || user.email) : 'Fair-Use Guest',
         email: user ? user.email : '',
+        customSlug: targetSlug || currentSlug,
         slug: targetSlug || currentSlug,
         zombieTracker: zombieTracker
       };
@@ -1533,18 +1541,22 @@ ${AUTH_UI_HTML}
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
       });
+      if (res.status === 401) {
+        if (targetSlug) applyLocalSlug(targetSlug);
+        return;
+      }
       var data = await res.json();
       if (data && data.slug) {
-        currentSlug = data.slug;
-        localStorage.setItem('rezen_user_slug', currentSlug);
+        applyLocalSlug(data.slug);
         if (data.zombieTracker) {
           localStorage.setItem('rezen_zombie_tracker', data.zombieTracker);
         }
-        updateAddonView();
         if (data.quota) renderQuota(data.quota);
+      } else if (targetSlug) {
+        applyLocalSlug(targetSlug);
       }
     } catch (err) {
-      console.warn('Failed to claim addon:', err);
+      if (targetSlug) applyLocalSlug(targetSlug);
     }
   }
 

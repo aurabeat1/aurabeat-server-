@@ -996,7 +996,7 @@ app.post<{ Body?: { password?: string } }>('/api/account/delete', async (request
   return reply.send({ ok: true });
 });
 
-app.post<{ Body?: { customSlug?: string; zombieTracker?: string; hardwareFingerprint?: string } }>(
+app.post<{ Body?: { customSlug?: string; slug?: string; zombieTracker?: string; hardwareFingerprint?: string } }>(
   '/api/user/claim-addon',
   async (request, reply) => {
     const authCtx = await requireAuthenticatedUser(request, reply);
@@ -1034,7 +1034,7 @@ app.post<{ Body?: { customSlug?: string; zombieTracker?: string; hardwareFingerp
         email: userEmail,
         deviceFingerprint: fingerprint,
         hardwareFingerprint,
-        customSlug: request.body?.customSlug,
+        customSlug: request.body?.customSlug ?? request.body?.slug,
       });
       const quota = await db.getQuotaStatus(addon.addon_slug);
       return reply.send({
