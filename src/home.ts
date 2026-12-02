@@ -1068,7 +1068,7 @@ ${AUTH_UI_STYLES}
       <div class="dashboard-wrap">
         <div class="page-head">
           <h2>Personal Addon Gateway</h2>
-          <p>Copy your personalized manifest URL or customize your token alias to install AuraBeat Addon into your media player.</p>
+          <p>Copy your fixed personal manifest URL to install AuraBeat Addon into your media player (1 permanent link per account/device).</p>
         </div>
 
         <!-- Addon Manifest Box -->
@@ -1095,22 +1095,9 @@ ${AUTH_UI_STYLES}
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="5" height="5" x="3" y="3" rx="1"/><rect width="5" height="5" x="16" y="3" rx="1"/><rect width="5" height="5" x="3" y="16" rx="1"/><path d="M21 16h-3a2 2 0 0 0-2 2v3"/><path d="M21 21v.01"/><path d="M12 7v3a2 2 0 0 1-2 2H7"/></svg>
               <span>Scan QR Code</span>
             </button>
-            <button class="chip-btn" id="generate-new-link-btn" onclick="generateNewLink()">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 21h5v-5"/></svg>
-              <span>Roll New Token</span>
-            </button>
             <a href="bitchord://install-addon?url=" id="bitchord-direct-link" class="chip-btn" style="text-decoration:none;">
               <span>⚡ BitChord 1-Click Install</span>
             </a>
-          </div>
-
-          <!-- Custom Slug Setter -->
-          <div class="slug-customizer-box">
-            <div style="font-size:13px; font-weight:700; color:#fff;">Customize Token Alias:</div>
-            <div class="slug-input-wrap">
-              <input type="text" id="custom-slug-input" placeholder="e.g. rz-myalias" maxlength="32">
-              <button class="btn-dark-capsule" style="padding:8px 16px; font-size:12px;" onclick="applyCustomSlug()">Save</button>
-            </div>
           </div>
         </div>
 
@@ -1503,20 +1490,13 @@ ${AUTH_UI_HTML}
   };
 
   window.generateNewLink = function() {
-    var randomSuffix = Math.random().toString(36).substring(2, 8);
-    var target = 'rz-' + randomSuffix;
-    claimUserAddon(currentUser, target);
+    // Locked to one permanent personal addon URL per account/device.
   };
 
   window.randomizeSlug = window.generateNewLink;
 
   window.applyCustomSlug = function() {
-    var slugInput = document.getElementById('custom-slug-input');
-    if (!slugInput) return;
-    var val = slugInput.value.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '-');
-    if (!val) val = 'rz-' + Math.random().toString(36).substring(2, 8);
-    if (!val.startsWith('rz-')) val = 'rz-' + val;
-    claimUserAddon(currentUser, val);
+    // Locked to one permanent personal addon URL per account/device.
   };
 
   async function claimUserAddon(user, targetSlug) {

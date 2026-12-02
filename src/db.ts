@@ -256,31 +256,9 @@ export class AddonDatabase {
   }): Promise<{ addon: UserAddonRecord; isNew: boolean }> {
     const normalizedEmail = params.email.toLowerCase().trim();
 
-    // 1. Check if user already has an addon assigned
+    // 1. Check if user already has an addon assigned (locked to 1 permanent slug)
     const existing = await this.getAddonByEmail(normalizedEmail);
     if (existing) {
-      if (params.customSlug) {
-        let nextSlug = params.customSlug.toLowerCase().replace(/[^a-z0-9_-]/g, '-');
-        if (!nextSlug.startsWith('rz-')) nextSlug = `rz-${nextSlug}`;
-        if (nextSlug.length >= 4 && nextSlug !== existing.addon_slug) {
-          const conflict = await this.getAddonBySlug(nextSlug);
-          if (!conflict || conflict.email === normalizedEmail) {
-            const oldSlug = existing.addon_slug;
-            existing.addon_slug = nextSlug;
-            this.localAddons.delete(oldSlug);
-            this.localAddons.set(nextSlug, existing);
-            if (this.isSupabaseAvailable()) {
-              try {
-                await this.queryWithTimeout(
-                  this.client!.from('user_addons').update({ addon_slug: nextSlug }).eq('id', existing.id),
-                );
-              } catch {
-                this.tripCircuit();
-              }
-            }
-          }
-        }
-      }
       if (params.hardwareFingerprint && !existing.hardware_fingerprint) {
         existing.hardware_fingerprint = params.hardwareFingerprint;
         if (this.isSupabaseAvailable()) {
