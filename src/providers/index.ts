@@ -34,12 +34,13 @@ export function createProvider(config: Config): RacingProvider | QobuzProvider {
 }
 
 export function createSourceProvider(config: Config, source: IsolatedSource): QobuzProvider {
-  if (source === 'qobuzdl') return new QobuzDlProvider({ ...config, apiBaseUrl: config.apiBaseUrl ?? 'https://qobuz-dll.foreyou.workers.dev' });
+  if (source === 'qobuzdl') return new RemoteAddonProvider(config, config.apiBaseUrl);
   if (source === 'monochrome') return new MonochromeProvider(config);
-  if (source === 'deezer') return new RemoteAddonProvider(config);
+  if (source === 'deezer') return new RemoteAddonProvider(config, config.deezerBaseUrl);
   if (source === 'eljohnzc') return new RemoteAddonProvider(config, config.eljohnzcBaseUrl);
   if (source === 'instable') return new InstableProvider(config);
   if (source === 'qobuz') return new QobuzDirectProvider(config);
   if (source === 'tidal') return new TidalProvider(config);
+  if (source === 'lastbabe') return new RemoteAddonProvider(config, config.lastBabeBaseUrl);
   return new LastBabeProvider(config);
 }

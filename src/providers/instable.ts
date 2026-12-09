@@ -63,9 +63,7 @@ export class InstableProvider implements QobuzProvider {
           headers: {
             accept: 'application/json',
             'accept-language': 'en-US,en;q=0.9',
-            'user-agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131 Safari/537.36',
             referer: `${base.replace(/\/$/, '')}/`,
-            origin: base.replace(/\/$/, ''),
           },
           signal: controller.signal,
         });
