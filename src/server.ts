@@ -204,6 +204,7 @@ app.get('/api/telemetry', async () => {
     emby: 'Set EMBY_BASE_URL + EMBY_API_KEY',
     plex: 'Set PLEX_BASE_URL + PLEX_TOKEN',
     opensubsonic: 'Set SUBSONIC_BASE_URL + SUBSONIC_USERNAME + SUBSONIC_PASSWORD',
+    ampache: 'Set AMPACHE_BASE_URL + AMPACHE_API_TOKEN',
     invidious: 'Set PROVIDER_INVIDIOUS_ENABLED=true (+ INVIDIOUS_BASE_URL)',
     piped: 'Set PROVIDER_PIPED_ENABLED=true (+ PIPED_BASE_URL)',
     funkwhale: 'Set PROVIDER_FUNKWHALE_ENABLED=true (+ FUNKWHALE_BASE_URL)',

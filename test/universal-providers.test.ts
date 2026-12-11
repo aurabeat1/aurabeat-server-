@@ -9,6 +9,7 @@ import { ArchiveOrgProvider } from '../src/providers/catalog/archive-org.js';
 import { AudiusProvider } from '../src/providers/catalog/audius.js';
 import { RadioBrowserProvider } from '../src/providers/catalog/radio-browser.js';
 import { JellyfinProvider } from '../src/providers/catalog/jellyfin.js';
+import { AmpacheProvider } from '../src/providers/catalog/ampache.js';
 import { AtmosTestVectorsProvider } from '../src/providers/catalog/atmos-test-vectors.js';
 import { app } from '../src/server.js';
 
@@ -73,19 +74,25 @@ test('fetchGuarded rejects unsafe URLs and handles HTTP 429 / invalid JSON', asy
   );
 });
 
-test('All 26 catalog providers have unique IDs, licenses, and valid classifications', () => {
+test('All 27 catalog providers have unique IDs, licenses, and valid classifications', () => {
   const config = loadConfig();
   const entries = createCatalogProviders(config);
-  assert.equal(entries.length, 26);
+  assert.equal(entries.length, 27);
 
   const ids = new Set(entries.map(e => e.id));
-  assert.equal(ids.size, 26);
+  assert.equal(ids.size, 27);
 
   for (const entry of entries) {
     assert.ok(entry.capabilities.name.length > 0);
     assert.ok(entry.capabilities.license.length > 0);
     assert.ok(entry.capabilities.supportedFormats.length > 0);
   }
+});
+
+test('AmpacheProvider is unconfigured by default', async () => {
+  const config = loadConfig();
+  const unconfigured = new AmpacheProvider(config);
+  assert.equal(unconfigured.isConfigured, false);
 });
 
 test('ArchiveOrgProvider, AudiusProvider, and RadioBrowserProvider search and resolve streams cleanly', async () => {

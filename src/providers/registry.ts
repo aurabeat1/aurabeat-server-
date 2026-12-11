@@ -27,6 +27,7 @@ import { JellyfinProvider } from './catalog/jellyfin.js';
 import { EmbyProvider } from './catalog/emby.js';
 import { PlexProvider } from './catalog/plex.js';
 import { OpenSubsonicProvider } from './catalog/opensubsonic.js';
+import { AmpacheProvider } from './catalog/ampache.js';
 import { AtmosTestVectorsProvider } from './catalog/atmos-test-vectors.js';
 
 export interface CatalogEntry {
@@ -64,6 +65,7 @@ export function createCatalogProviders(config: Config, fetchImpl?: typeof fetch)
     new EmbyProvider(config, fetchImpl),
     new PlexProvider(config, fetchImpl),
     new OpenSubsonicProvider(config, fetchImpl),
+    new AmpacheProvider(config, fetchImpl),
     new AtmosTestVectorsProvider(config, fetchImpl),
   ];
 

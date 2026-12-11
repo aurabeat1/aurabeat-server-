@@ -73,6 +73,8 @@ export interface Config {
   embyApiKey?: string;
   plexBaseUrl?: string;
   plexToken?: string;
+  ampacheBaseUrl?: string;
+  ampacheApiToken?: string;
   subsonicBaseUrl?: string;
   subsonicUsername?: string;
   subsonicPassword?: string;
@@ -187,6 +189,8 @@ export function loadConfig(): Config {
     subsonicBaseUrl: envTrimmed('SUBSONIC_BASE_URL'),
     subsonicUsername: envTrimmed('SUBSONIC_USERNAME'),
     subsonicPassword: envTrimmed('SUBSONIC_PASSWORD'),
+    ampacheBaseUrl: envTrimmed('AMPACHE_BASE_URL'),
+    ampacheApiToken: envTrimmed('AMPACHE_API_TOKEN'),
   };
 }
 
